@@ -1,0 +1,10 @@
+datasets:
+  breast-cancer:
+    source: quapy_uci
+    dataset_name: breast-cancer
+  ionosphere:
+    source: quapy_uci
+    dataset_name: ionosphere
+  spambase:
+    source: quapy_uci
+    dataset_name: spambase

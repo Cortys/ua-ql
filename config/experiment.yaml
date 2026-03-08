@@ -1,0 +1,5 @@
+# Overrides on top of defaults.yaml
+output:
+  base_dir: results
+  save_posteriors: false
+  save_metadata: true

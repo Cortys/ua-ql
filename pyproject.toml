@@ -11,6 +11,8 @@ dependencies = [
     "numpy>=2.4.2",
     "numpyro>=0.20.0",
     "pandas>=3.0.1",
+    "pyarrow>=21.0.0",
+    "pyyaml>=6.0.3",
     "quapy[bayes]>=0.2.0",
     "scikit-learn>=1.8.0",
     "scipy>=1.17.1",
@@ -18,7 +20,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["ipykernel>=7.2.0", "ty>=0.0.21"]
+dev = ["ipykernel>=7.2.0", "pytest>=8.4.2", "ty>=0.0.21"]
+
+[tool.uv.sources]
+quapy = { path = "libs/quapy", editable = true }
 
 [build-system]
 requires = ["setuptools>=61.0", "wheel"]
@@ -26,10 +31,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["./src"]
-include = ["ua_ql*"]
+include = ["uaql*"]
 
 [tool.setuptools.dynamic]
-version = { attr = "ua_ql.__version__" }
+version = { attr = "uaql.__version__" }
 readme = { file = ["README.md"], content-type = "text/markdown" }
 
 [tool.ruff.lint.pydocstyle]
@@ -41,12 +46,16 @@ target-version = "py313"
 output-format = "full"
 
 [tool.ruff.lint.isort]
-known-first-party = ["ua_ql"]
+known-first-party = ["uaql"]
 force-sort-within-sections = true
 combine-as-imports = true
 force-single-line = false
 no-lines-before = ["future"]
 extra-standard-library = ["typing_extensions"]
 
-[tool.uv.sources]
-quapy = { git = "https://github.com/Cortys/quapy.git" }
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+minversion = "8.0"
+addopts = [
+    "--import-mode=importlib", # to avoid issues with lazy imports
+]
