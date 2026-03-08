@@ -1,0 +1,3 @@
+[submodule "libs/quapy"]
+	path = libs/quapy
+	url = https://github.com/HLT-ISTI/QuaPy.git
