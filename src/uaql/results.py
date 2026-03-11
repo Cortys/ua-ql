@@ -26,7 +26,6 @@ RAW_COLUMNS = [
     "ci_high",
     "CI_SIZE",
     "COVERED",
-    "uncertainty_source",
     "runtime_seconds",
     "status",
     "warning_flags",

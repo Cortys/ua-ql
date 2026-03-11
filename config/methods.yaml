@@ -7,9 +7,6 @@ enabled:
   - mm
   - pushdown_acc
   - pushdown_pacc
-  - pushdown_acc_discrete
-  - pushdown_pacc_discrete
-#   - bayesian_cc_discrete
 
 methods:
   cc: {}
@@ -25,6 +22,7 @@ methods:
   mm: {}
 
   pushdown_acc:
+    method: pushdown_acc
     beta_prior_alpha: 1.0
     beta_prior_beta: 1.0
     denominator_epsilon: 1e-6
@@ -34,7 +32,15 @@ methods:
     posterior_seed: 0
     sampling_backend: auto
     q_grid_size: 1001
+  pushdown_acc_reg_denominator:
+    inherit_from: pushdown_acc
+    support_strategy: regularize_denominator
+  pushdown_acc_reject_small_denominator:
+    inherit_from: pushdown_acc
+    support_strategy: reject_small_denominator
+
   pushdown_pacc:
+    method: pushdown_pacc
     beta_prior_alpha: 1.0
     beta_prior_beta: 1.0
     denominator_epsilon: 1e-6
@@ -44,29 +50,9 @@ methods:
     posterior_seed: 0
     sampling_backend: auto
     q_grid_size: 1001
-  pushdown_acc_discrete:
-    beta_prior_alpha: 1.0
-    beta_prior_beta: 1.0
-    denominator_epsilon: 1e-6
-    support_strategy: truncate
-    n_grid_tpr: 200
-    n_grid_fpr: 200
-    grid_strategy: midpoint
-    integration_mode: density
-  pushdown_pacc_discrete:
-    beta_prior_alpha: 1.0
-    beta_prior_beta: 1.0
-    denominator_epsilon: 1e-6
-    support_strategy: truncate
-    n_grid_tpr: 200
-    n_grid_fpr: 200
-    grid_strategy: midpoint
-    integration_mode: density
-  bayesian_cc_discrete:
-    q_prior: uniform
-    q_prior_alpha: 1.0
-    q_prior_beta: 1.0
-    log_space: true
-    posterior_conditional_samples: 4096
-    posterior_seed: 0
-    sampling_backend: auto
+  pushdown_pacc_reg_denominator:
+    inherit_from: pushdown_pacc
+    support_strategy: regularize_denominator
+  pushdown_pacc_reject_small_denominator:
+    inherit_from: pushdown_pacc
+    support_strategy: reject_small_denominator

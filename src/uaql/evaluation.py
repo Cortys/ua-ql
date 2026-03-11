@@ -65,7 +65,7 @@ def metric_row(
         "bias": bias(true_q, pred_q),
         "RAE": rae(true_q, pred_q),
         "KLD": kld(true_q, pred_q),
-        "CI_SIZE": ci_size(ci_low, ci_high) if finite_ci else float("nan"),
-        "COVERED": coverage_at_p(true_q, ci_low, ci_high) if finite_ci else float("nan"),
+        "CI_SIZE": ci_size(ci_low, ci_high) if finite_ci else float("nan"),  # type:ignore[invalid-argument-type]
+        "COVERED": coverage_at_p(true_q, ci_low, ci_high) if finite_ci else float("nan"),  # type:ignore[invalid-argument-type]
         "finite": True,
     }
