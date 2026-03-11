@@ -18,8 +18,15 @@ RAW_COLUMNS = [
     "sample_size",
     "predicted_prevalence",
     "AE",
+    "RAE",
+    "KLD",
     "SE",
     "bias",
+    "ci_low",
+    "ci_high",
+    "CI_SIZE",
+    "COVERED",
+    "uncertainty_source",
     "runtime_seconds",
     "status",
     "warning_flags",
@@ -52,7 +59,7 @@ def write_metadata(path: str | Path, payload: dict[str, Any]) -> Path:
 
 
 def aggregate_tables(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    numeric = ["AE", "SE", "bias"]
+    numeric = ["AE", "RAE", "KLD", "SE", "bias", "CI_SIZE", "COVERED"]
     return {
         "per_dataset": df.groupby(["dataset", "method"], as_index=False)[numeric].mean(),
         "per_method": df.groupby(["method"], as_index=False)[numeric].mean(),

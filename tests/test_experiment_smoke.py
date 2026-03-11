@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 
 from uaql.experiment import run_single_job
+from uaql.datasets import DatasetBundle
 from uaql.results import RAW_COLUMNS
 
 
@@ -89,3 +92,72 @@ def test_run_single_job_smoke(tmp_path: Path):
 
     metadata = out_path.with_suffix(".metadata.json")
     assert metadata.exists()
+
+
+def test_run_single_job_uses_official_protocol_when_dataset_requests_it(tmp_path: Path, monkeypatch):
+    def fake_generator():
+        yield np.array([[0.0, 1.0], [1.0, 0.0]]), np.array([0.8, 0.2])
+        yield np.array([[0.5, 0.5]]), np.array([0.1, 0.9])
+
+    bundle = DatasetBundle(
+        name="T1A",
+        X_train=pd.DataFrame({"x0": [0.0, 1.0], "x1": [1.0, 0.0]}),
+        y_train=np.array([0, 1], dtype=int),
+        X_val=pd.DataFrame({"x0": [0.25, 0.75], "x1": [0.75, 0.25]}),
+        y_val=np.array([0, 1], dtype=int),
+        X_test_pool=pd.DataFrame(),
+        y_test_pool=np.array([], dtype=int),
+        metadata={
+            "dataset": "T1A",
+            "split_seed": 0,
+            "evaluation_protocol": {
+                "name": "lequa2022_official",
+                "evaluation_split": "test",
+                "seed_sensitive": False,
+            },
+        },
+        feature_metadata={"columns": ["x0", "x1"], "n_features": 2, "categorical_columns": [], "numeric_columns": ["x0", "x1"]},
+        evaluation_artifacts={"test_generator": fake_generator},
+    )
+
+    class DummyQuantifier:
+        def fit(self, X, y):
+            return self
+
+        def quantify(self, X):
+            return np.array([0.6, 0.4], dtype=float)
+
+    monkeypatch.setattr(
+        "uaql.experiment.load_config_dir",
+        lambda _: SimpleNamespace(
+            resolved={
+                "methods": {"cc": {}},
+                "protocol": {
+                    "sample_size": 30,
+                    "prevalences": [0.0, 0.5, 1.0],
+                    "repeats_per_prevalence": 2,
+                    "allow_replacement": False,
+                },
+                "evaluation": {"confidence_level": 0.95},
+                "output": {"base_dir": str(tmp_path / "results"), "save_metadata": False},
+            }
+        ),
+    )
+    monkeypatch.setattr("uaql.experiment.load_dataset", lambda *args, **kwargs: bundle)
+    monkeypatch.setattr("uaql.experiment.make_classifier", lambda *args, **kwargs: object())
+    monkeypatch.setattr("uaql.experiment.make_quantifier", lambda *args, **kwargs: DummyQuantifier())
+
+    out_path = run_single_job(
+        config_dir="ignored",
+        dataset="T1A",
+        method="cc",
+        split_seed=0,
+        app_seed=99,
+    )
+
+    df = pd.read_parquet(out_path)
+    assert len(df) == 2
+    assert df["sample_id"].tolist() == ["test_0000", "test_0001"]
+    assert df["true_prevalence"].tolist() == [0.2, 0.9]
+    assert df["target_prevalence"].tolist() == [0.2, 0.9]
+    assert df["sample_size"].tolist() == [2, 1]

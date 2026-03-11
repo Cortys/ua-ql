@@ -3,8 +3,13 @@ enabled:
   - acc
   - pcc
   - pacc
-  - bayesian_cc
+#   - bayesian_cc
   - mm
+  - pushdown_acc
+  - pushdown_pacc
+  - pushdown_acc_discrete
+  - pushdown_pacc_discrete
+#   - bayesian_cc_discrete
 
 methods:
   cc: {}
@@ -25,6 +30,20 @@ methods:
     denominator_epsilon: 1e-6
     support_strategy: clip
     summary: mean
+    num_posterior_samples: 20000
+    posterior_seed: 0
+    sampling_backend: auto
+    q_grid_size: 1001
+  pushdown_pacc:
+    beta_prior_alpha: 1.0
+    beta_prior_beta: 1.0
+    denominator_epsilon: 1e-6
+    support_strategy: clip
+    summary: mean
+    num_posterior_samples: 20000
+    posterior_seed: 0
+    sampling_backend: auto
+    q_grid_size: 1001
   pushdown_acc_discrete:
     beta_prior_alpha: 1.0
     beta_prior_beta: 1.0
@@ -32,12 +51,22 @@ methods:
     support_strategy: truncate
     n_grid_tpr: 200
     n_grid_fpr: 200
-    q_grid_size: 1001
+    grid_strategy: midpoint
+    integration_mode: density
+  pushdown_pacc_discrete:
+    beta_prior_alpha: 1.0
+    beta_prior_beta: 1.0
+    denominator_epsilon: 1e-6
+    support_strategy: truncate
+    n_grid_tpr: 200
+    n_grid_fpr: 200
     grid_strategy: midpoint
     integration_mode: density
   bayesian_cc_discrete:
-    q_grid_size: 1001
     q_prior: uniform
     q_prior_alpha: 1.0
     q_prior_beta: 1.0
     log_space: true
+    posterior_conditional_samples: 4096
+    posterior_seed: 0
+    sampling_backend: auto

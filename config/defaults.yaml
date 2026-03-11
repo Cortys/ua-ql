@@ -17,6 +17,9 @@ protocol:
   repeats_per_prevalence: 25
   allow_replacement: false
 
+evaluation:
+  confidence_level: 0.95
+
 seeds:
   split_seeds: [0, 1, 2]
   app_seeds: [0, 1, 2]

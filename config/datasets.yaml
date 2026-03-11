@@ -1,10 +1,129 @@
+enabled:
+  - balance.1
+  - balance.3
+  - breast-cancer
+  - cmc.1
+  - cmc.2
+  - cmc.3
+  - ctg.1
+  - ctg.2
+  - ctg.3
+  - german
+  - haberman
+  - ionosphere
+  - iris.2
+  - iris.3
+  - mammographic
+  - pageblocks.5
+  - semeion
+  - spectf
+  - spambase
+  - sonar
+  - tictactoe
+  - transfusion
+  - wdbc
+  - wine.1
+  - wine.2
+  - wine.3
+  - wine-q-red
+  - wine-q-white
+  - yeast
+  - T1A
+
 datasets:
+  balance.1:
+    source: quapy_uci
+    dataset_name: balance.1
+  balance.3:
+    source: quapy_uci
+    dataset_name: balance.3
   breast-cancer:
     source: quapy_uci
     dataset_name: breast-cancer
+  cmc.1:
+    source: quapy_uci
+    dataset_name: cmc.1
+  cmc.2:
+    source: quapy_uci
+    dataset_name: cmc.2
+  cmc.3:
+    source: quapy_uci
+    dataset_name: cmc.3
+  ctg.1:
+    source: quapy_uci
+    dataset_name: ctg.1
+  ctg.2:
+    source: quapy_uci
+    dataset_name: ctg.2
+  ctg.3:
+    source: quapy_uci
+    dataset_name: ctg.3
+  german:
+    source: quapy_uci
+    dataset_name: german
+  haberman:
+    source: quapy_uci
+    dataset_name: haberman
   ionosphere:
     source: quapy_uci
     dataset_name: ionosphere
+  iris.2:
+    source: quapy_uci
+    dataset_name: iris.2
+  iris.3:
+    source: quapy_uci
+    dataset_name: iris.3
+  mammographic:
+    source: quapy_uci
+    dataset_name: mammographic
+  pageblocks.5:
+    source: quapy_uci
+    dataset_name: pageblocks.5
+  semeion:
+    source: quapy_uci
+    dataset_name: semeion
+  sonar:
+    source: quapy_uci
+    dataset_name: sonar
   spambase:
     source: quapy_uci
     dataset_name: spambase
+  spectf:
+    source: quapy_uci
+    dataset_name: spectf
+  tictactoe:
+    source: quapy_uci
+    dataset_name: tictactoe
+  wdbc:
+    source: quapy_uci
+    dataset_name: wdbc
+  transfusion:
+    source: quapy_uci
+    dataset_name: transfusion
+  wine.1:
+    source: quapy_uci
+    dataset_name: wine.1
+  wine.2:
+    source: quapy_uci
+    dataset_name: wine.2
+  wine.3:
+    source: quapy_uci
+    dataset_name: wine.3
+  wine-q-red:
+    source: quapy_uci
+    dataset_name: wine-q-red
+  wine-q-white:
+    source: quapy_uci
+    dataset_name: wine-q-white
+  yeast:
+    source: quapy_uci
+    dataset_name: yeast
+  T1A:
+    source: quapy_lequa2022
+    task: T1A
+  T1:
+    source: quapy_lequa2024
+    task: T1
+  T4:
+    source: quapy_lequa2024
+    task: T4

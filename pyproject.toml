@@ -16,11 +16,13 @@ dependencies = [
     "quapy[bayes]>=0.2.0",
     "scikit-learn>=1.8.0",
     "scipy>=1.17.1",
+    "snakemake>=9.16.3",
     "torch>=2.10.0",
 ]
 
 [dependency-groups]
-dev = ["ipykernel>=7.2.0", "pytest>=8.4.2", "ty>=0.0.21"]
+dev = ["ipykernel>=7.2.0", "ipywidgets>=8.1.8", "pytest>=8.4.2", "ty>=0.0.21"]
+cuda12 = ["jax[cuda12]"]
 
 [tool.uv.sources]
 quapy = { path = "libs/quapy", editable = true }
@@ -59,3 +61,6 @@ minversion = "8.0"
 addopts = [
     "--import-mode=importlib", # to avoid issues with lazy imports
 ]
+
+[tool.ty.environment]
+extra-paths = ["./libs/quapy"]
