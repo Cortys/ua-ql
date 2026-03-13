@@ -1,6 +1,6 @@
 from __future__ import annotations
 from quapy.method.base import BaseQuantifier
-from quapy.method.confidence import WithConfidenceABC, ConfidenceIntervals
+from quapy.method.confidence import WithConfidenceABC, ConfidenceIntervals, HPDRegion1D
 
 from dataclasses import dataclass
 import math
@@ -38,7 +38,7 @@ def _predict_positive_prevalence(
     if isinstance(quantifier, WithConfidenceABC):
         prev, region = quantifier.quantify_conf(X_sample, confidence_level)
         prev = np.asarray(prev, dtype=float)
-        assert isinstance(region, ConfidenceIntervals)
+        assert isinstance(region, (ConfidenceIntervals, HPDRegion1D))
         i_low = float(region.I_low[1])
         i_high = float(region.I_high[1])
     else:
@@ -179,6 +179,8 @@ def run_single_job(
     for sample in samples:
         start = time.perf_counter()
         pred_q = float("nan")
+        ci_low = float("nan")
+        ci_high = float("nan")
         status = sample.status
         warning_flags: list[str] = []
 
