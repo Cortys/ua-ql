@@ -1667,6 +1667,16 @@ requires-dist = [
 provides-extras = ["bayes", "neural", "tests", "docs"]
 
 [[package]]
+name = "qunfold"
+version = "0.1.5"
+source = { git = "https://github.com/mirkobunse/qunfold?rev=v0.1.5#82ccbd40a434e1081d017cb93fe292166b236736" }
+dependencies = [
+    { name = "jax" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
+
+[[package]]
 name = "referencing"
 version = "0.37.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2244,6 +2254,7 @@ dev = [
     { name = "ipykernel" },
     { name = "ipywidgets" },
     { name = "pytest" },
+    { name = "qunfold" },
     { name = "ty" },
 ]
 
@@ -2270,6 +2281,7 @@ dev = [
     { name = "ipykernel", specifier = ">=7.2.0" },
     { name = "ipywidgets", specifier = ">=8.1.8" },
     { name = "pytest", specifier = ">=8.4.2" },
+    { name = "qunfold", git = "https://github.com/mirkobunse/qunfold?rev=v0.1.5" },
     { name = "ty", specifier = ">=0.0.21" },
 ]
 

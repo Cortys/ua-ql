@@ -288,9 +288,10 @@ def transform_q(
     valid_den = np.abs(den) >= denominator_epsilon
 
     if support_strategy == "regularize_denominator":
+        num = q_hat_c - p_minus
         den = np.where(valid_den, den, np.sign(den) * denominator_epsilon)
-        den = np.where(np.abs(den) > 0, den, denominator_epsilon)
-        q = (q_hat_c - p_minus) / den
+        den = np.where(np.abs(den) > 0, den, np.where(num < 0.0, -denominator_epsilon, denominator_epsilon))
+        q = num / den
         return np.clip(q, 0.0, 1.0), finite
 
     safe_den = np.where(valid_den, den, np.nan)

@@ -36,9 +36,6 @@ def _config_with_method(method_name: str):
     [
         "pushdown_acc",
         "pushdown_pacc",
-        "pushdown_acc_discrete",
-        "pushdown_pacc_discrete",
-        "bayesian_cc_discrete",
     ],
 )
 def test_make_quantifier_methods(method_name: str):

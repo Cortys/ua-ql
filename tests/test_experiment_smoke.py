@@ -112,6 +112,7 @@ def test_run_single_job_uses_official_protocol_when_dataset_requests_it(tmp_path
             "split_seed": 0,
             "evaluation_protocol": {
                 "name": "lequa2022_official",
+                "family": "official_generator",
                 "evaluation_split": "test",
                 "seed_sensitive": False,
             },
