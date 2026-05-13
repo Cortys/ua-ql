@@ -16,9 +16,18 @@ methods:
   pacc:
     norm: clip
   bayesian_cc:
+    method: bayesian_cc
+    backend: binary_grid
+    cache_posteriors: true
     num_warmup: 200
     num_samples: 500
     mcmc_seed: 0
+    q_grid_size: 1001
+    posterior_conditional_samples: 4096
+    posterior_seed: 0
+  bayesian_cc_nuts:
+    inherit_from: bayesian_cc
+    backend: nuts
   mm: {}
 
   pushdown_acc:

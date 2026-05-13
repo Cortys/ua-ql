@@ -43,6 +43,11 @@ def make_quantifier(method_name: str, classifier, config: dict):
             num_warmup=int(method_cfg.get("num_warmup", 200)),
             num_samples=int(method_cfg.get("num_samples", 500)),
             mcmc_seed=int(method_cfg.get("mcmc_seed", 0)),
+            backend=method_cfg.get("backend", "nuts"),
+            cache_posteriors=bool(method_cfg.get("cache_posteriors", False)),
+            q_grid_size=int(method_cfg.get("q_grid_size", 1001)),
+            posterior_conditional_samples=int(method_cfg.get("posterior_conditional_samples", 4096)),
+            posterior_seed=int(method_cfg.get("posterior_seed", 0)),
         )
     if method_name == "mm":
         return non_aggregative.MaximumLikelihoodPrevalenceEstimation()

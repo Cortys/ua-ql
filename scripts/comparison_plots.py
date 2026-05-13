@@ -99,9 +99,14 @@ def summarize_mae(results: pd.DataFrame) -> pd.Series:
     return results.groupby("method")["AE"].mean()
 
 
+def summarize_coverage(results: pd.DataFrame) -> pd.Series:
+    return results.groupby("method")["COVERED"].mean()
+
+
 def render_plot(
     summary: pd.DataFrame,
     mae_by_method: pd.Series,
+    coverage_by_method: pd.Series,
     method_specs: dict[str, dict[str, object]],
     dataset: str,
     output_path: Path,
@@ -169,6 +174,22 @@ def render_plot(
                 va="bottom",
             )
 
+    for method, spec in method_specs.items():
+        if not spec["shade"]:
+            continue
+        coverage = coverage_by_method.get(method)
+        if pd.notna(coverage):
+            ax.text(
+                0.97,
+                mae_y_positions[-1] + 0.06,
+                f"{spec['label']} Cov.: $\\mathbf{{{float(coverage):.3f}}}$",
+                color=spec["color"],
+                transform=ax.transAxes,
+                ha="right",
+                va="bottom",
+            )
+        break
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, format="pdf", bbox_inches="tight", pad_inches=0.08)
     plt.close(fig)
@@ -192,10 +213,12 @@ def main() -> None:
             )
             summary = summarize_results(results)
             mae_by_method = summarize_mae(results)
+            coverage_by_method = summarize_coverage(results)
             output_path = out_dir / f"{dataset}.pdf"
             render_plot(
                 summary,
                 mae_by_method,
+                coverage_by_method,
                 method_specs,
                 dataset,
                 output_path,
