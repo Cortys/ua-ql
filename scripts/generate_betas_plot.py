@@ -78,6 +78,17 @@ def parse_args() -> argparse.Namespace:
         help="Minimum denominator magnitude used by the Pushdown-ACC transformation",
     )
     parser.add_argument(
+        "--fisher-epsilon",
+        type=nonnegative_float,
+        default=0.0,
+        help="Optional Fisher-angle transfer radius applied to sampled TPR/FPR before the posterior transform",
+    )
+    parser.add_argument(
+        "--transfer-beta-curves",
+        action="store_true",
+        help="Apply --fisher-epsilon to the beta-density SVG curves as well as to the posterior SVG",
+    )
+    parser.add_argument(
         "--support-strategy",
         choices=("clip", "reject_small_denominator", "regularize_denominator"),
         default="reject_small_denominator",
@@ -308,6 +319,44 @@ def transform_q(
     raise RuntimeError(f"unexpected support strategy {support_strategy}")
 
 
+def sample_transfer_delta(epsilon: float, size: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    u = rng.uniform(0.0, 1.0, size=size)
+    phi = rng.uniform(0.0, 2.0 * np.pi, size=size)
+    rho = epsilon * np.sqrt(u)
+    return rho * np.cos(phi), rho * np.sin(phi)
+
+
+def apply_fisher_transfer(
+    p_plus: np.ndarray,
+    p_minus: np.ndarray,
+    *,
+    epsilon: float,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    if epsilon == 0.0:
+        return p_plus, p_minus
+
+    theta_plus = 2.0 * np.arcsin(np.sqrt(p_plus))
+    theta_minus = 2.0 * np.arcsin(np.sqrt(p_minus))
+    target_plus = np.empty_like(p_plus, dtype=float)
+    target_minus = np.empty_like(p_minus, dtype=float)
+    pending = np.ones_like(p_plus, dtype=bool)
+
+    while np.any(pending):
+        idx = np.flatnonzero(pending)
+        delta_plus, delta_minus = sample_transfer_delta(epsilon, len(idx), rng)
+        cand_plus = theta_plus[idx] + delta_plus
+        cand_minus = theta_minus[idx] + delta_minus
+        accepted = (0.0 <= cand_plus) & (cand_plus <= np.pi) & (0.0 <= cand_minus) & (cand_minus <= np.pi)
+        if np.any(accepted):
+            accepted_idx = idx[accepted]
+            target_plus[accepted_idx] = np.sin(cand_plus[accepted] / 2.0) ** 2
+            target_minus[accepted_idx] = np.sin(cand_minus[accepted] / 2.0) ** 2
+            pending[accepted_idx] = False
+
+    return target_plus, target_minus
+
+
 def sample_pushdown_acc_posterior(
     *,
     q_hat_c: float,
@@ -317,12 +366,20 @@ def sample_pushdown_acc_posterior(
     fpr_beta: float,
     posterior_samples: int,
     posterior_seed: int,
+    fisher_epsilon: float,
     denominator_epsilon: float,
     support_strategy: str,
 ) -> np.ndarray:
     rng = np.random.default_rng(posterior_seed)
     p_plus = rng.beta(tpr_alpha, tpr_beta, size=posterior_samples)
     p_minus = rng.beta(fpr_alpha, fpr_beta, size=posterior_samples)
+    if fisher_epsilon > 0.0:
+        p_plus, p_minus = apply_fisher_transfer(
+            p_plus,
+            p_minus,
+            epsilon=fisher_epsilon,
+            rng=np.random.default_rng((posterior_seed + 1_000_003) % (2**32)),
+        )
     q_samples, valid = transform_q(
         q_hat_c,
         p_plus,
@@ -392,6 +449,12 @@ def histogram_density(samples: np.ndarray, bins: int) -> tuple[np.ndarray, np.nd
     return centers, smoothed
 
 
+def density_mode(x: np.ndarray, density: np.ndarray) -> float:
+    if density.size == 0:
+        return 0.0
+    return float(x[int(np.argmax(density))])
+
+
 def beta_curve(
     x: np.ndarray,
     *,
@@ -406,6 +469,25 @@ def beta_curve(
     return DensityCurve(
         density=beta.pdf(x, alpha, beta_param),
         mean=alpha / (alpha + beta_param),
+        hpd_interval=hpd_interval(samples, confidence_level),
+        color=color,
+        fill_color=None,
+        show_mean=False,
+        show_hpd_fill=False,
+    )
+
+
+def sampled_curve(
+    samples: np.ndarray,
+    *,
+    bins: int,
+    confidence_level: float,
+    color: str,
+) -> tuple[np.ndarray, DensityCurve]:
+    centers, density = histogram_density(samples, bins)
+    return centers, DensityCurve(
+        density=density,
+        mean=float(np.mean(samples)),
         hpd_interval=hpd_interval(samples, confidence_level),
         color=color,
         fill_color=None,
@@ -436,6 +518,7 @@ def sample_valid_bar_pairs(
     num_pairs: int,
     seed: int,
     min_distance: float,
+    fisher_epsilon: float = 0.0,
 ) -> list[tuple[float, float]]:
     if num_pairs <= 0:
         return []
@@ -448,6 +531,13 @@ def sample_valid_bar_pairs(
     for _ in range(max_rounds):
         blue_samples = rng.beta(alpha_1, beta_1, size=batch_size)
         red_samples = rng.beta(alpha_2, beta_2, size=batch_size)
+        if fisher_epsilon > 0.0:
+            blue_samples, red_samples = apply_fisher_transfer(
+                blue_samples,
+                red_samples,
+                epsilon=fisher_epsilon,
+                rng=rng,
+            )
         valid_mask = ((blue_samples < target) & (red_samples > target)) | (
             (blue_samples > target) & (red_samples < target)
         )
@@ -490,35 +580,63 @@ def main() -> None:
     posterior_output = args.posterior_output or derive_posterior_output(args.output)
 
     x = open_unit_interval(args.points)
-    beta_rng = np.random.default_rng(args.posterior_seed)
-    beta_curve_1 = beta_curve(
-        x,
-        alpha=args.alpha_1,
-        beta_param=args.beta_1,
-        hpd_samples=args.hpd_samples,
-        confidence_level=args.confidence_level,
-        rng=beta_rng,
-        color=BLUE,
-    )
-    beta_curve_2 = beta_curve(
-        x,
-        alpha=args.alpha_2,
-        beta_param=args.beta_2,
-        hpd_samples=args.hpd_samples,
-        confidence_level=args.confidence_level,
-        rng=beta_rng,
-        color=RED,
-    )
     q_hat_c = args.test_pred_true / total_test_predictions
+    beta_rng = np.random.default_rng(args.posterior_seed)
+
+    if args.transfer_beta_curves and args.fisher_epsilon > 0.0:
+        beta_samples_1 = beta_rng.beta(args.alpha_1, args.beta_1, size=args.hpd_samples)
+        beta_samples_2 = beta_rng.beta(args.alpha_2, args.beta_2, size=args.hpd_samples)
+        beta_samples_1, beta_samples_2 = apply_fisher_transfer(
+            beta_samples_1,
+            beta_samples_2,
+            epsilon=args.fisher_epsilon,
+            rng=np.random.default_rng((args.posterior_seed + 2_000_003) % (2**32)),
+        )
+        x, beta_curve_1 = sampled_curve(
+            beta_samples_1,
+            bins=args.points,
+            confidence_level=args.confidence_level,
+            color=BLUE,
+        )
+        _, beta_curve_2 = sampled_curve(
+            beta_samples_2,
+            bins=args.points,
+            confidence_level=args.confidence_level,
+            color=RED,
+        )
+        blue_mode_x = density_mode(x, beta_curve_1.density)
+        red_mode_x = density_mode(x, beta_curve_2.density)
+    else:
+        beta_curve_1 = beta_curve(
+            x,
+            alpha=args.alpha_1,
+            beta_param=args.beta_1,
+            hpd_samples=args.hpd_samples,
+            confidence_level=args.confidence_level,
+            rng=beta_rng,
+            color=BLUE,
+        )
+        beta_curve_2 = beta_curve(
+            x,
+            alpha=args.alpha_2,
+            beta_param=args.beta_2,
+            hpd_samples=args.hpd_samples,
+            confidence_level=args.confidence_level,
+            rng=beta_rng,
+            color=RED,
+        )
+        blue_mode_x = beta_mode(args.alpha_1, args.beta_1)
+        red_mode_x = beta_mode(args.alpha_2, args.beta_2)
+
     beta_markers = [
         VerticalMarker(
-            x=beta_mode(args.alpha_1, args.beta_1),
+            x=blue_mode_x,
             y=None,
             color=BLUE,
             linestyle="-",
         ),
         VerticalMarker(
-            x=beta_mode(args.alpha_2, args.beta_2),
+            x=red_mode_x,
             y=None,
             color=RED,
             linestyle="-",
@@ -530,12 +648,10 @@ def main() -> None:
             linestyle="-.",
         ),
     ]
-    blue_mode_x = beta_mode(args.alpha_1, args.beta_1)
-    red_mode_x = beta_mode(args.alpha_2, args.beta_2)
     guide_y = float(np.interp(red_mode_x, x, beta_curve_2.density))
     beta_weight_guides = [
         HorizontalMarker(
-            x0=beta_mode(args.alpha_1, args.beta_1),
+            x0=blue_mode_x,
             x1=q_hat_c,
             y=guide_y,
             color=BLUE,
@@ -572,6 +688,7 @@ def main() -> None:
             num_pairs=args.bar_samples,
             seed=args.bar_seed,
             min_distance=args.bar_min_distance,
+            fisher_epsilon=args.fisher_epsilon if args.transfer_beta_curves else 0.0,
         )
         step = guide_y / (max(len(sampled_pairs), 1) + 3.5)
         for idx, (blue_sample, red_sample) in enumerate(sampled_pairs, start=1):
@@ -639,14 +756,15 @@ def main() -> None:
         fpr_beta=args.beta_2,
         posterior_samples=args.posterior_samples,
         posterior_seed=args.posterior_seed,
+        fisher_epsilon=args.fisher_epsilon,
         denominator_epsilon=args.denominator_epsilon,
         support_strategy=args.support_strategy,
     )
     posterior_x, posterior_density = histogram_density(q_samples, args.posterior_bins)
     acc_mode_estimate = plug_in_estimate(
         q_hat_c=q_hat_c,
-        p_plus=beta_mode(args.alpha_1, args.beta_1),
-        p_minus=beta_mode(args.alpha_2, args.beta_2),
+        p_plus=blue_mode_x,
+        p_minus=red_mode_x,
         denominator_epsilon=args.denominator_epsilon,
         support_strategy=args.support_strategy,
     )

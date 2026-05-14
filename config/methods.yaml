@@ -3,10 +3,14 @@ enabled:
   - acc
   - pcc
   - pacc
-#   - bayesian_cc
+  - bayesian_cc
   - mm
-  - pushdown_acc
-  - pushdown_pacc
+  - pushdown_acc_reject_small_denominator
+  - pushdown_pacc_reject_small_denominator
+  - pushdown_acc_fisher_030_reject_small_denominator
+  - pushdown_pacc_fisher_030_reject_small_denominator
+  - pushdown_acc_euclidean_010_reject_small_denominator
+  - pushdown_pacc_euclidean_010_reject_small_denominator
 
 methods:
   cc: {}
@@ -32,8 +36,7 @@ methods:
 
   pushdown_acc:
     method: pushdown_acc
-    beta_prior_alpha: 1.0
-    beta_prior_beta: 1.0
+    beta_prior: 0.5
     denominator_epsilon: 1e-6
     support_strategy: clip
     summary: mean
@@ -41,17 +44,38 @@ methods:
     posterior_seed: 0
     sampling_backend: auto
     q_grid_size: 1001
+    transfer_epsilon: 0.0
+    transfer_distance: fisher
   pushdown_acc_reg_denominator:
     inherit_from: pushdown_acc
     support_strategy: regularize_denominator
   pushdown_acc_reject_small_denominator:
     inherit_from: pushdown_acc
     support_strategy: reject_small_denominator
+  pushdown_acc_fisher_030_reject_small_denominator:
+    inherit_from: pushdown_acc_reject_small_denominator
+    transfer_epsilon: 0.3
+    transfer_distance: fisher
+  pushdown_acc_fisher_050_reject_small_denominator:
+    inherit_from: pushdown_acc_reject_small_denominator
+    transfer_epsilon: 0.5
+    transfer_distance: fisher
+  pushdown_acc_fisher_100_reject_small_denominator:
+    inherit_from: pushdown_acc_reject_small_denominator
+    transfer_epsilon: 1.0
+    transfer_distance: fisher
+  pushdown_acc_euclidean_010_reject_small_denominator:
+    inherit_from: pushdown_acc_reject_small_denominator
+    transfer_epsilon: 0.1
+    transfer_distance: euclidean
+  pushdown_acc_euclidean_030_reject_small_denominator:
+    inherit_from: pushdown_acc_reject_small_denominator
+    transfer_epsilon: 0.3
+    transfer_distance: euclidean
 
   pushdown_pacc:
     method: pushdown_pacc
-    beta_prior_alpha: 1.0
-    beta_prior_beta: 1.0
+    beta_prior: 0.5
     denominator_epsilon: 1e-6
     support_strategy: clip
     summary: mean
@@ -59,9 +83,31 @@ methods:
     posterior_seed: 0
     sampling_backend: auto
     q_grid_size: 1001
+    transfer_epsilon: 0.0
+    transfer_distance: fisher
   pushdown_pacc_reg_denominator:
     inherit_from: pushdown_pacc
     support_strategy: regularize_denominator
   pushdown_pacc_reject_small_denominator:
     inherit_from: pushdown_pacc
     support_strategy: reject_small_denominator
+  pushdown_pacc_fisher_030_reject_small_denominator:
+    inherit_from: pushdown_pacc_reject_small_denominator
+    transfer_epsilon: 0.3
+    transfer_distance: fisher
+  pushdown_pacc_fisher_050_reject_small_denominator:
+    inherit_from: pushdown_pacc_reject_small_denominator
+    transfer_epsilon: 0.5
+    transfer_distance: fisher
+  pushdown_pacc_fisher_100_reject_small_denominator:
+    inherit_from: pushdown_pacc_reject_small_denominator
+    transfer_epsilon: 1.0
+    transfer_distance: fisher
+  pushdown_pacc_euclidean_010_reject_small_denominator:
+    inherit_from: pushdown_pacc_reject_small_denominator
+    transfer_epsilon: 0.1
+    transfer_distance: euclidean
+  pushdown_pacc_euclidean_030_reject_small_denominator:
+    inherit_from: pushdown_pacc_reject_small_denominator
+    transfer_epsilon: 0.3
+    transfer_distance: euclidean

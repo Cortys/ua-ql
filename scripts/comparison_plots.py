@@ -14,6 +14,7 @@ BLUE = "#355FB3"
 RED = "#B33535"
 BLACK = "#000000"
 GRAY = "#8F8F8F"
+ORANGE = "#D97706"
 
 EVALUATION_SPECS = {
     "pacc": {
@@ -23,6 +24,11 @@ EVALUATION_SPECS = {
             "pcc": {"label": "PCC", "color": BLACK, "shade": False},
             "pacc": {"label": "PACC", "color": BLUE, "shade": False},
             "pushdown_pacc_reject_small_denominator": {"label": "UP-PACC", "color": RED, "shade": True},
+            "pushdown_pacc_fisher_030_reject_small_denominator": {
+                "label": "UP-PACC Fisher 0.30",
+                "color": ORANGE,
+                "shade": True,
+            },
         },
     },
     "acc": {
@@ -32,6 +38,11 @@ EVALUATION_SPECS = {
             "cc": {"label": "CC", "color": BLACK, "shade": False},
             "acc": {"label": "ACC", "color": BLUE, "shade": False},
             "pushdown_acc_reject_small_denominator": {"label": "UP-ACC", "color": RED, "shade": True},
+            "pushdown_acc_fisher_030_reject_small_denominator": {
+                "label": "UP-ACC Fisher 0.30",
+                "color": ORANGE,
+                "shade": True,
+            },
         },
     },
 }
@@ -54,6 +65,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fig-width", type=float, default=5.8, help="Figure width in inches")
     parser.add_argument("--fig-height", type=float, default=5.8, help="Figure height in inches")
     parser.add_argument("--lazy", action="store_true", help="Reuse existing raw results from disk instead of rerunning")
+    parser.add_argument("--dry", action="store_true", help="Allow missing evaluations to be performed")
     return parser.parse_args()
 
 
@@ -71,6 +83,7 @@ def collect_results(
     split_seed: int,
     app_seed: int,
     lazy: bool,
+    dry: bool = False,
 ) -> pd.DataFrame:
     cfg = load_config_dir(config_dir)
     base_dir = cfg.resolved["output"]["base_dir"]
@@ -79,8 +92,14 @@ def collect_results(
         path = raw_result_path(base_dir, dataset, method, split_seed, app_seed)
         if lazy:
             if not path.exists():
-                raise FileNotFoundError(f"missing cached result for --lazy: {path}")
+                if dry:
+                    raise FileNotFoundError(f"missing cached result for --lazy: {path}")
+                path = run_single_job(config_dir, dataset, method, split_seed=split_seed, app_seed=app_seed)
         else:
+            if dry:
+                raise ValueError(
+                    f"cannot use --dry without --lazy since no results will be available: {method} on {dataset}"
+                )
             path = run_single_job(config_dir, dataset, method, split_seed=split_seed, app_seed=app_seed)
         frames.append(pd.read_parquet(path))
     return pd.concat(frames, ignore_index=True)
@@ -88,7 +107,8 @@ def collect_results(
 
 def summarize_results(results: pd.DataFrame) -> pd.DataFrame:
     summary = (
-        results.groupby(["method", "true_prevalence"], as_index=False)[["predicted_prevalence", "ci_low", "ci_high"]]
+        results
+        .groupby(["method", "true_prevalence"], as_index=False)[["predicted_prevalence", "ci_low", "ci_high"]]
         .mean()
         .sort_values(["method", "true_prevalence"])
     )
@@ -174,6 +194,7 @@ def render_plot(
                 va="bottom",
             )
 
+    coverage_y_pos = mae_y_positions[-1] + 0.06
     for method, spec in method_specs.items():
         if not spec["shade"]:
             continue
@@ -181,14 +202,14 @@ def render_plot(
         if pd.notna(coverage):
             ax.text(
                 0.97,
-                mae_y_positions[-1] + 0.06,
+                coverage_y_pos,
                 f"{spec['label']} Cov.: $\\mathbf{{{float(coverage):.3f}}}$",
                 color=spec["color"],
                 transform=ax.transAxes,
                 ha="right",
                 va="bottom",
             )
-        break
+            coverage_y_pos += 0.06
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, format="pdf", bbox_inches="tight", pad_inches=0.08)
@@ -200,7 +221,7 @@ def main() -> None:
     datasets = resolve_datasets(args.config_dir, args.datasets)
     for evaluation in args.evaluations:
         spec = EVALUATION_SPECS[evaluation]
-        method_specs = spec["methods"]
+        method_specs: dict[str, dict[str, object]] = spec["methods"]  # ty:ignore[invalid-assignment]
         out_dir = args.out_dir / spec["out_subdir"]
         for dataset in datasets:
             results = collect_results(
@@ -210,6 +231,7 @@ def main() -> None:
                 split_seed=args.split_seed,
                 app_seed=args.app_seed,
                 lazy=args.lazy,
+                dry=args.dry,
             )
             summary = summarize_results(results)
             mae_by_method = summarize_mae(results)

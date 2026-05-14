@@ -56,8 +56,7 @@ def make_quantifier(method_name: str, classifier, config: dict):
             classifier=clone(classifier),
             fit_classifier=True,
             val_split=method_cfg["val_split"],
-            beta_prior_alpha=float(method_cfg.get("beta_prior_alpha", 1.0)),
-            beta_prior_beta=float(method_cfg.get("beta_prior_beta", 1.0)),
+            beta_prior=float(method_cfg.get("beta_prior", 0.5)),
             denominator_epsilon=float(method_cfg.get("denominator_epsilon", 1e-6)),
             support_strategy=method_cfg.get("support_strategy", "clip"),
             summary=method_cfg.get("summary", "mean"),
@@ -65,14 +64,15 @@ def make_quantifier(method_name: str, classifier, config: dict):
             posterior_seed=int(method_cfg.get("posterior_seed", 0)),
             sampling_backend=method_cfg.get("sampling_backend", "auto"),
             q_grid_size=int(method_cfg.get("q_grid_size", 1001)),
+            transfer_epsilon=float(method_cfg.get("transfer_epsilon", 0.0)),
+            transfer_distance=method_cfg.get("transfer_distance", "fisher"),
         )
     if method_name == "pushdown_pacc":
         return confidence.PushdownPACC(
             classifier=clone(classifier),
             fit_classifier=True,
             val_split=method_cfg["val_split"],
-            beta_prior_alpha=float(method_cfg.get("beta_prior_alpha", 1.0)),
-            beta_prior_beta=float(method_cfg.get("beta_prior_beta", 1.0)),
+            beta_prior=float(method_cfg.get("beta_prior", 0.5)),
             denominator_epsilon=float(method_cfg.get("denominator_epsilon", 1e-6)),
             support_strategy=method_cfg.get("support_strategy", "clip"),
             summary=method_cfg.get("summary", "mean"),
@@ -80,6 +80,8 @@ def make_quantifier(method_name: str, classifier, config: dict):
             posterior_seed=int(method_cfg.get("posterior_seed", 0)),
             sampling_backend=method_cfg.get("sampling_backend", "auto"),
             q_grid_size=int(method_cfg.get("q_grid_size", 1001)),
+            transfer_epsilon=float(method_cfg.get("transfer_epsilon", 0.0)),
+            transfer_distance=method_cfg.get("transfer_distance", "fisher"),
         )
 
     raise ValueError(f"unsupported method key: {method_name}")

@@ -57,6 +57,7 @@ rule all:
         f"{BASE_DIR}/aggregated/per_method.parquet",
         f"{BASE_DIR}/aggregated/per_prevalence.parquet",
         f"{BASE_DIR}/aggregated/global.parquet",
+        f"{BASE_DIR}/aggregated/per_dataset_mae_table.csv",
         f"{BASE_DIR}/reports/environment.json",
 
 
@@ -82,8 +83,11 @@ rule aggregate_results:
         f"{BASE_DIR}/aggregated/per_method.parquet",
         f"{BASE_DIR}/aggregated/per_prevalence.parquet",
         f"{BASE_DIR}/aggregated/global.parquet",
+        f"{BASE_DIR}/aggregated/per_dataset_mae_table.csv",
     shell:
-        "python scripts/aggregate_results.py --results-dir {BASE_DIR} --out-dir {BASE_DIR}/aggregated"
+        "python scripts/aggregate_results.py --config-dir config --results-dir {BASE_DIR} --out-dir {BASE_DIR}/aggregated && "
+        "python scripts/per_dataset_mae_table.py --config-dir config --input {BASE_DIR}/aggregated/per_dataset.parquet "
+        "--output {BASE_DIR}/aggregated/per_dataset_mae_table.csv"
 
 
 rule export_environment:

@@ -13,20 +13,56 @@ def _config_with_method(method_name: str):
     return {
         "model": {"params": {"solver": "liblinear", "max_iter": 300, "C": 1.0}},
         "methods": {
-            method_name: {
+            "pushdown_acc": {
+                "method": "pushdown_acc",
                 "val_split": None,
                 "num_posterior_samples": 2000,
                 "posterior_seed": 0,
-                "n_grid_tpr": 60,
-                "n_grid_fpr": 60,
                 "q_grid_size": 201,
-                "q_prior": "uniform",
-                "q_prior_alpha": 1.0,
-                "q_prior_beta": 1.0,
-                "log_space": True,
-                "posterior_conditional_samples": 1024,
                 "sampling_backend": "auto",
-            }
+                "support_strategy": "clip",
+                "transfer_epsilon": 0.0,
+                "transfer_distance": "fisher",
+            },
+            "pushdown_acc_reject_small_denominator": {
+                "inherit_from": "pushdown_acc",
+                "support_strategy": "reject_small_denominator",
+            },
+            "pushdown_acc_fisher_050_reject_small_denominator": {
+                "inherit_from": "pushdown_acc_reject_small_denominator",
+                "transfer_epsilon": 0.5,
+                "transfer_distance": "fisher",
+            },
+            "pushdown_acc_fisher_100_reject_small_denominator": {
+                "inherit_from": "pushdown_acc_reject_small_denominator",
+                "transfer_epsilon": 1.0,
+                "transfer_distance": "fisher",
+            },
+            "pushdown_pacc": {
+                "method": "pushdown_pacc",
+                "val_split": None,
+                "num_posterior_samples": 2000,
+                "posterior_seed": 0,
+                "q_grid_size": 201,
+                "sampling_backend": "auto",
+                "support_strategy": "clip",
+                "transfer_epsilon": 0.0,
+                "transfer_distance": "fisher",
+            },
+            "pushdown_pacc_reject_small_denominator": {
+                "inherit_from": "pushdown_pacc",
+                "support_strategy": "reject_small_denominator",
+            },
+            "pushdown_pacc_fisher_050_reject_small_denominator": {
+                "inherit_from": "pushdown_pacc_reject_small_denominator",
+                "transfer_epsilon": 0.5,
+                "transfer_distance": "fisher",
+            },
+            "pushdown_pacc_fisher_100_reject_small_denominator": {
+                "inherit_from": "pushdown_pacc_reject_small_denominator",
+                "transfer_epsilon": 1.0,
+                "transfer_distance": "fisher",
+            },
         },
     }
 
@@ -36,6 +72,10 @@ def _config_with_method(method_name: str):
     [
         "pushdown_acc",
         "pushdown_pacc",
+        "pushdown_acc_fisher_050_reject_small_denominator",
+        "pushdown_acc_fisher_100_reject_small_denominator",
+        "pushdown_pacc_fisher_050_reject_small_denominator",
+        "pushdown_pacc_fisher_100_reject_small_denominator",
     ],
 )
 def test_make_quantifier_methods(method_name: str):
@@ -52,6 +92,14 @@ def test_make_quantifier_methods(method_name: str):
     cfg["methods"][method_name]["val_split"] = (X[:60], y[:60])
     clf = make_classifier(cfg, random_state=0)
     q = make_quantifier(method_name, classifier=clf, config=cfg)
+    if "fisher_050" in method_name:
+        assert q.transfer_epsilon == 0.5
+        assert q.transfer_distance == "fisher"
+        assert q.support_strategy == "reject_small_denominator"
+    if "fisher_100" in method_name:
+        assert q.transfer_epsilon == 1.0
+        assert q.transfer_distance == "fisher"
+        assert q.support_strategy == "reject_small_denominator"
     q.fit(X[60:], y[60:])
     prev = q.quantify(X[:20])
     assert prev.shape == (2,)
