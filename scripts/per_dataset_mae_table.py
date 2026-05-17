@@ -9,7 +9,7 @@ from uaql.config import load_config_dir
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Create a dataset-by-method MAE table from per-dataset aggregates")
+    parser = argparse.ArgumentParser(description="Create a dataset-by-method metric table from per-dataset aggregates")
     parser.add_argument(
         "--input",
         type=Path,
@@ -20,8 +20,9 @@ def parse_args() -> argparse.Namespace:
         "--output",
         type=Path,
         default=Path("results/aggregated/per_dataset_mae_table.csv"),
-        help="Path to write the pivoted MAE CSV",
+        help="Path to write the pivoted metric CSV",
     )
+    parser.add_argument("--metric", default="AE", help="Metric column to pivot, e.g. AE, RAE, or KLD")
     parser.add_argument("--config-dir", default="config", help="Config directory used to filter enabled methods")
     return parser.parse_args()
 
@@ -37,7 +38,7 @@ def read_table(path: Path) -> pd.DataFrame:
 def main() -> None:
     args = parse_args()
     df = read_table(args.input)
-    required = {"dataset", "method", "AE"}
+    required = {"dataset", "method", args.metric}
     missing = sorted(required - set(df.columns))
     if missing:
         raise ValueError(f"input table is missing required columns: {missing}")
@@ -48,7 +49,7 @@ def main() -> None:
     if df.empty:
         raise ValueError("no per-dataset rows remain after filtering to enabled methods")
 
-    table = df.pivot(index="dataset", columns="method", values="AE").sort_index()
+    table = df.pivot(index="dataset", columns="method", values=args.metric).sort_index()
     columns = [method for method in enabled_methods if method in table.columns] or sorted(table.columns)
     table = table.reindex(columns, axis=1)
 

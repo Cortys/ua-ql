@@ -70,5 +70,5 @@ For each run, the pipeline stores:
 
 To generate the UP-ACC illustration plot:
 ```bash
-uv run python scripts/generate_betas_plot.py 5 3 10 30 8 5 betas.svg
+uv run python scripts/generate_betas_plot.py 5 3 10 30 8 5 betas.svg --fisher-epsilon 0
 ```
