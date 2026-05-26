@@ -152,6 +152,8 @@ def run_single_job(
     method: str,
     split_seed: int,
     app_seed: int,
+    method_overrides: dict[str, Any] | None = None,
+    method_suffix: str | None = None,
 ) -> Path:
     cfg = load_config_dir(config_dir)
     resolved = cfg.resolved
@@ -160,6 +162,12 @@ def run_single_job(
 
     method_cfg = dict(resolved["methods"].get(method, {}))
     method_cfg["val_split"] = (bundle.X_val, bundle.y_val)
+
+    if method_overrides is not None:
+        method_cfg.update(method_overrides)
+
+    result_method = method if method_suffix is None else f"{method}_{method_suffix}"
+
     merged_for_method = dict(resolved)
     merged_for_method["methods"] = dict(resolved["methods"])
     merged_for_method["methods"][method] = method_cfg
@@ -199,7 +207,7 @@ def run_single_job(
 
         rows.append({
             "dataset": dataset,
-            "method": method,
+            "method": result_method,
             "split_seed": int(split_seed),
             "app_seed": int(app_seed),
             "sample_id": sample.sample_id,
@@ -224,7 +232,7 @@ def run_single_job(
     out_path = raw_result_path(
         base_dir=resolved.get("output", {}).get("base_dir", "results"),
         dataset=dataset,
-        method=method,
+        method=result_method,
         split_seed=split_seed,
         app_seed=app_seed,
     )
@@ -238,6 +246,8 @@ def run_single_job(
                 "timestamp": utc_timestamp(),
                 "dataset": dataset,
                 "method": method,
+                "result_method": result_method,
+                "method_overrides": method_overrides or {},
                 "split_seed": split_seed,
                 "app_seed": app_seed,
                 "dataset_metadata": bundle.metadata,

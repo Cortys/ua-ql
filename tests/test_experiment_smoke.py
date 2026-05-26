@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -92,6 +93,29 @@ def test_run_single_job_smoke(tmp_path: Path):
 
     metadata = out_path.with_suffix(".metadata.json")
     assert metadata.exists()
+
+
+def test_run_single_job_method_suffix_separates_override_results(tmp_path: Path):
+    config_dir = _write_config_tree(tmp_path)
+
+    out_path = run_single_job(
+        config_dir=config_dir,
+        dataset="toy",
+        method="cc",
+        split_seed=0,
+        app_seed=0,
+        method_overrides={"custom_value": 1},
+        method_suffix="custom",
+    )
+
+    assert out_path.parent.name == "cc_custom"
+    df = pd.read_parquet(out_path)
+    assert df["method"].unique().tolist() == ["cc_custom"]
+
+    metadata = json.loads(out_path.with_suffix(".metadata.json").read_text(encoding="utf-8"))
+    assert metadata["method"] == "cc"
+    assert metadata["result_method"] == "cc_custom"
+    assert metadata["method_overrides"] == {"custom_value": 1}
 
 
 def test_run_single_job_uses_official_protocol_when_dataset_requests_it(tmp_path: Path, monkeypatch):
