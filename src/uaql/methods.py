@@ -1,9 +1,78 @@
 from __future__ import annotations
 from typing import Any
 
+import numpy as np
 from sklearn.base import clone
 
 from quapy.method import aggregative, confidence, non_aggregative
+from quapy.method.base import BaseQuantifier
+
+
+def round_quant(quant: np.ndarray, tuple_size: int) -> np.ndarray:
+    if tuple_size <= 0:
+        raise ValueError("tuple_size must be a positive integer")
+
+    quant_arr = np.asarray(quant, dtype=float)
+    if quant_arr.ndim == 0:
+        raise ValueError("quant must have at least one dimension")
+
+    is_1d = quant_arr.ndim == 1
+    quant_2d = quant_arr[None, :] if is_1d else quant_arr
+    if not np.isfinite(quant_2d).all():
+        raise ValueError("quant must contain only finite values")
+
+    quant_2d = np.clip(quant_2d, 0.0, None)
+    totals = quant_2d.sum(axis=-1, keepdims=True)
+    if (totals <= 0).any():
+        raise ValueError("quant rows must have positive sum")
+    quant_2d = quant_2d / totals
+
+    rescaled_quant = quant_2d * tuple_size
+    floored_counts = np.floor(rescaled_quant)
+    missing = (tuple_size - floored_counts.sum(axis=-1)).astype(int)
+    diff_quant = rescaled_quant - floored_counts
+
+    diff_order = np.argsort(-diff_quant, axis=-1, kind="stable")
+    diff_ranks = np.empty_like(diff_order)
+    np.put_along_axis(
+        diff_ranks,
+        diff_order,
+        np.broadcast_to(np.arange(diff_order.shape[-1]), diff_order.shape),
+        axis=-1,
+    )
+
+    rounded_counts = floored_counts + (diff_ranks < missing[..., None])
+    rounded_quant = rounded_counts / tuple_size
+
+    return rounded_quant[0] if is_1d else rounded_quant
+
+
+class DiscretizedQuantifier(BaseQuantifier):
+    def __init__(self, quantifier: BaseQuantifier):
+        self.quantifier = quantifier
+
+    def fit(self, X, y):
+        self.quantifier.fit(X, y)
+        return self
+
+    def predict(self, X):
+        return round_quant(self.quantifier.predict(X), tuple_size=len(X))
+
+    @property
+    def classes_(self):
+        return self.quantifier.classes_
+
+    def __getattr__(self, name: str):
+        quantifier = self.__dict__.get("quantifier")
+        if quantifier is None:
+            raise AttributeError(name)
+        return getattr(quantifier, name)
+
+
+def _maybe_discretized(quantifier: BaseQuantifier, method_cfg: dict[str, Any]) -> BaseQuantifier:
+    if bool(method_cfg.get("discretize", False)):
+        return DiscretizedQuantifier(quantifier)
+    return quantifier
 
 
 def make_quantifier(method_name: str, classifier, config: dict):
@@ -20,20 +89,26 @@ def make_quantifier(method_name: str, classifier, config: dict):
     if method_name == "cc":
         return aggregative.CC(classifier=clone(classifier), fit_classifier=True)
     if method_name == "acc":
-        return aggregative.ACC(
-            classifier=clone(classifier),
-            fit_classifier=True,
-            val_split=method_cfg["val_split"],
-            norm=method_cfg.get("norm", "clip"),
+        return _maybe_discretized(
+            aggregative.ACC(
+                classifier=clone(classifier),
+                fit_classifier=True,
+                val_split=method_cfg["val_split"],
+                norm=method_cfg.get("norm", "clip"),
+            ),
+            method_cfg,
         )
     if method_name == "pcc":
         return aggregative.PCC(classifier=clone(classifier), fit_classifier=True)
     if method_name == "pacc":
-        return aggregative.PACC(
-            classifier=clone(classifier),
-            fit_classifier=True,
-            val_split=method_cfg["val_split"],
-            norm=method_cfg.get("norm", "clip"),
+        return _maybe_discretized(
+            aggregative.PACC(
+                classifier=clone(classifier),
+                fit_classifier=True,
+                val_split=method_cfg["val_split"],
+                norm=method_cfg.get("norm", "clip"),
+            ),
+            method_cfg,
         )
     if method_name == "bayesian_cc":
         return confidence.BayesianCC(
@@ -52,7 +127,14 @@ def make_quantifier(method_name: str, classifier, config: dict):
     if method_name == "mm":
         return non_aggregative.MaximumLikelihoodPrevalenceEstimation()
     if method_name == "pushdown_acc":
-        return confidence.PushdownACC(
+        posterior_support = method_cfg.get("posterior_support")
+        if posterior_support == "finite_sample":
+            pushdown_cls = confidence.FiniteSamplePushdownACC
+        elif posterior_support == "discrete":
+            pushdown_cls = confidence.DiscretePushdownACC
+        else:
+            pushdown_cls = confidence.PushdownACC
+        return pushdown_cls(
             classifier=clone(classifier),
             fit_classifier=True,
             val_split=method_cfg["val_split"],

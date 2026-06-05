@@ -35,12 +35,12 @@ EVALUATION_SPECS = {
         "title": "ACC vs Pushdown-ACC comparison plots",
         "out_subdir": "acc",
         "methods": {
-            "cc": {"label": "CC", "color": BLACK, "shade": False},
-            "acc": {"label": "ACC", "color": BLUE, "shade": False},
-            "pushdown_acc_reject_small_denominator": {"label": "UP-ACC", "color": RED, "shade": True},
-            "pushdown_acc_fisher_030_reject_small_denominator": {
-                "label": "UP-ACC Fisher 0.30",
-                "color": ORANGE,
+            "cc": {"label": "CC", "color": GRAY, "shade": False},
+            "acc": {"label": "ACC", "color": BLACK, "shade": False},
+            "bayesian_cc": {"label": "Bayesian CC", "color": RED, "shade": True},
+            "mean_finite_sample_pushdown_acc": {
+                "label": "FS-UP-ACC",
+                "color": BLUE,
                 "shade": True,
             },
         },

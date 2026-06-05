@@ -1,24 +1,38 @@
 enabled:
   - cc
   - acc
+  - discrete_acc
   - pcc
   - pacc
+  - discrete_pacc
   - bayesian_cc
   - mm
+  - discrete_pushdown_acc
+  - finite_sample_pushdown_acc
+  - mean_finite_sample_pushdown_acc
+  - mode_finite_sample_pushdown_acc
   - pushdown_acc_reject_small_denominator
   - pushdown_pacc_reject_small_denominator
-  - pushdown_acc_fisher_030_reject_small_denominator
-  - pushdown_pacc_fisher_030_reject_small_denominator
-  - pushdown_acc_euclidean_010_reject_small_denominator
-  - pushdown_pacc_euclidean_010_reject_small_denominator
+  # - pushdown_acc_fisher_030_reject_small_denominator
+  # - pushdown_pacc_fisher_030_reject_small_denominator
+  # - pushdown_acc_euclidean_010_reject_small_denominator
+  # - pushdown_pacc_euclidean_010_reject_small_denominator
 
 methods:
   cc: {}
   acc:
     norm: clip
+  discrete_acc:
+    inherit_from: acc
+    method: acc
+    discretize: true
   pcc: {}
   pacc:
     norm: clip
+  discrete_pacc:
+    inherit_from: pacc
+    method: pacc
+    discretize: true
   bayesian_cc:
     method: bayesian_cc
     backend: binary_grid
@@ -46,6 +60,21 @@ methods:
     q_grid_size: 1001
     transfer_epsilon: 0.0
     transfer_distance: fisher
+  discrete_pushdown_acc:
+    inherit_from: pushdown_acc
+    posterior_support: discrete
+  finite_sample_pushdown_acc:
+    inherit_from: pushdown_acc
+    posterior_support: finite_sample
+    summary: rounded_mean
+  mean_finite_sample_pushdown_acc:
+    inherit_from: pushdown_acc
+    posterior_support: finite_sample
+    summary: mean
+  mode_finite_sample_pushdown_acc:
+    inherit_from: pushdown_acc
+    posterior_support: finite_sample
+    summary: mode
   pushdown_acc_reg_denominator:
     inherit_from: pushdown_acc
     support_strategy: regularize_denominator

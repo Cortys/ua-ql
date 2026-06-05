@@ -7,6 +7,7 @@ from typing import NamedTuple
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
+from scipy.special import gammaln, logsumexp
 from scipy.stats import beta
 
 BLUE = "#355FB3"
@@ -33,7 +34,7 @@ def nonnegative_float(value: str) -> float:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Plot two beta densities and the Pushdown-ACC posterior density as SVG files"
+        description="Plot Pushdown-ACC beta densities or finite-sample beta-binomial masses as SVG files"
     )
     parser.add_argument("alpha_1", type=positive_float, help="Alpha parameter of the TPR beta distribution")
     parser.add_argument("beta_1", type=positive_float, help="Beta parameter of the TPR beta distribution")
@@ -89,6 +90,11 @@ def parse_args() -> argparse.Namespace:
         help="Apply --fisher-epsilon to the beta-density SVG curves as well as to the posterior SVG",
     )
     parser.add_argument(
+        "--finite-sample-pushdown-acc",
+        action="store_true",
+        help="Use exact finite-sample beta-binomial Pushdown-ACC masses instead of continuous beta densities",
+    )
+    parser.add_argument(
         "--support-strategy",
         choices=("clip", "reject_small_denominator", "regularize_denominator"),
         default="reject_small_denominator",
@@ -98,7 +104,7 @@ def parse_args() -> argparse.Namespace:
         "--bar-samples",
         type=int,
         default=3,
-        help="Number of additional sampled knobbed bars to draw beneath the primary mode bar",
+        help="Number of additional knobbed bars to draw beneath the primary mode bar",
     )
     parser.add_argument(
         "--bar-seed",
@@ -129,6 +135,7 @@ class DensityCurve(NamedTuple):
     fill_color: str | None = None
     show_mean: bool = True
     show_hpd_fill: bool = True
+    discrete: bool = False
 
 
 class VerticalMarker(NamedTuple):
@@ -188,6 +195,170 @@ def hpd_interval(samples: np.ndarray, confidence_level: float) -> tuple[float, f
     return float(mids[min_idx]), float(mids[min_idx + m])
 
 
+def hpd_interval_from_mass(grid: np.ndarray, probability_mass: np.ndarray, confidence_level: float) -> tuple[float, float]:
+    grid = np.asarray(grid, dtype=float)
+    probability_mass = np.asarray(probability_mass, dtype=float)
+    if grid.size == 0 or probability_mass.size == 0:
+        return 0.0, 1.0
+
+    probability_mass = np.clip(probability_mass, 0.0, None)
+    total = float(np.sum(probability_mass))
+    if total <= 0:
+        return float(grid[0]), float(grid[-1])
+
+    probability_mass = probability_mass / total
+    cdf = np.concatenate((np.asarray([0.0]), np.cumsum(probability_mass)))
+    best_low = 0
+    best_high = len(grid) - 1
+    best_width = float(grid[-1] - grid[0])
+    for low in range(len(grid)):
+        high = int(np.searchsorted(cdf, cdf[low] + confidence_level, side="left") - 1)
+        if high >= len(grid):
+            continue
+        width = float(grid[high] - grid[low])
+        if width < best_width:
+            best_low = low
+            best_high = high
+            best_width = width
+    return float(grid[best_low]), float(grid[best_high])
+
+
+def log_beta_binomial_pmf(k: np.ndarray | int | float, n: int, alpha: float, beta_param: float) -> np.ndarray:
+    k_arr = np.asarray(k, dtype=float)
+    log_pmf = np.full_like(k_arr, -np.inf, dtype=float)
+    valid = (0 <= k_arr) & (k_arr <= n) & np.isfinite(k_arr)
+    if not np.any(valid):
+        return log_pmf
+
+    k_valid = k_arr[valid]
+    log_choose = gammaln(n + 1.0) - gammaln(k_valid + 1.0) - gammaln(n - k_valid + 1.0)
+    log_beta_num = gammaln(k_valid + alpha) + gammaln(n - k_valid + beta_param) - gammaln(n + alpha + beta_param)
+    log_beta_den = gammaln(alpha) + gammaln(beta_param) - gammaln(alpha + beta_param)
+    log_pmf[valid] = log_choose + log_beta_num - log_beta_den
+    return log_pmf
+
+
+def beta_binomial_mass_curve(
+    n: int,
+    *,
+    alpha: float,
+    beta_param: float,
+    confidence_level: float,
+    color: str,
+) -> tuple[np.ndarray, DensityCurve]:
+    if n <= 0:
+        x = np.asarray([0.0])
+        mass = np.asarray([1.0])
+    else:
+        counts = np.arange(n + 1)
+        x = counts / n
+        mass = np.exp(log_beta_binomial_pmf(counts, n=n, alpha=alpha, beta_param=beta_param))
+        mass = mass / float(np.sum(mass))
+    return x, DensityCurve(
+        density=mass,
+        mean=alpha / (alpha + beta_param),
+        hpd_interval=hpd_interval_from_mass(x, mass, confidence_level),
+        color=color,
+        fill_color=None,
+        show_mean=False,
+        show_hpd_fill=False,
+        discrete=True,
+    )
+
+
+def log_beta_binomial_convolution_pmf(
+    *,
+    predicted_positive_count: int,
+    true_positive_count: int,
+    sample_size: int,
+    tpr_alpha: float,
+    tpr_beta: float,
+    fpr_alpha: float,
+    fpr_beta: float,
+) -> float:
+    if not 0 <= true_positive_count <= sample_size:
+        return float("-inf")
+    if not 0 <= predicted_positive_count <= sample_size:
+        return float("-inf")
+
+    false_count = sample_size - true_positive_count
+    u_min = max(0, predicted_positive_count - false_count)
+    u_max = min(true_positive_count, predicted_positive_count)
+    if u_min > u_max:
+        return float("-inf")
+
+    u = np.arange(u_min, u_max + 1)
+    log_terms = log_beta_binomial_pmf(u, true_positive_count, tpr_alpha, tpr_beta) + log_beta_binomial_pmf(
+        predicted_positive_count - u,
+        false_count,
+        fpr_alpha,
+        fpr_beta,
+    )
+    return float(logsumexp(log_terms))
+
+
+def finite_sample_posterior(
+    *,
+    predicted_positive_count: int,
+    sample_size: int,
+    tpr_alpha: float,
+    tpr_beta: float,
+    fpr_alpha: float,
+    fpr_beta: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    grid = np.arange(sample_size + 1, dtype=float) / sample_size
+    log_mass = np.asarray(
+        [
+            log_beta_binomial_convolution_pmf(
+                predicted_positive_count=predicted_positive_count,
+                true_positive_count=true_positive_count,
+                sample_size=sample_size,
+                tpr_alpha=tpr_alpha,
+                tpr_beta=tpr_beta,
+                fpr_alpha=fpr_alpha,
+                fpr_beta=fpr_beta,
+            )
+            for true_positive_count in range(sample_size + 1)
+        ],
+        dtype=float,
+    )
+    log_norm = logsumexp(log_mass)
+    if not np.isfinite(log_norm):
+        raise ValueError("finite-sample posterior has no finite mass")
+    return grid, np.exp(log_mass - log_norm)
+
+
+def top_convolution_pairs(
+    *,
+    predicted_positive_count: int,
+    true_positive_count: int,
+    sample_size: int,
+    tpr_alpha: float,
+    tpr_beta: float,
+    fpr_alpha: float,
+    fpr_beta: float,
+    num_pairs: int,
+) -> list[tuple[float, float]]:
+    false_count = sample_size - true_positive_count
+    u_min = max(0, predicted_positive_count - false_count)
+    u_max = min(true_positive_count, predicted_positive_count)
+    if num_pairs <= 0 or u_min > u_max:
+        return []
+
+    u = np.arange(u_min, u_max + 1)
+    v = predicted_positive_count - u
+    log_terms = log_beta_binomial_pmf(u, true_positive_count, tpr_alpha, tpr_beta) + log_beta_binomial_pmf(
+        v,
+        false_count,
+        fpr_alpha,
+        fpr_beta,
+    )
+    order = np.argsort(-log_terms, kind="stable")[:num_pairs]
+    blue_denominator = max(true_positive_count, 1)
+    red_denominator = max(false_count, 1)
+    return [(float(u[idx] / blue_denominator), float(v[idx] / red_denominator)) for idx in order]
+
+
 def plot_density_lines(
     x: np.ndarray,
     curves: list[DensityCurve],
@@ -203,25 +374,48 @@ def plot_density_lines(
     fig, ax = plt.subplots(figsize=(width, height))
     for curve in curves:
         hpd_low, hpd_high = curve.hpd_interval
-        ax.plot(x, curve.density, linewidth=2.0, color=curve.color, zorder=2)
+        curve_x = np.asarray(x, dtype=float)
+        if len(curve_x) != len(curve.density):
+            curve_x = np.linspace(0.0, 1.0, len(curve.density))
         color = curve.color
         if curve.show_hpd_fill:
-            hpd_mask = (x >= hpd_low) & (x <= hpd_high)
+            hpd_mask = (curve_x >= hpd_low) & (curve_x <= hpd_high)
             if np.any(hpd_mask):
-                ax.fill_between(
-                    x[hpd_mask],
-                    0.0,
-                    curve.density[hpd_mask],
-                    color=curve.fill_color or color,
-                    alpha=0.24,
-                    hatch="//////",
-                    edgecolor=HATCH_GRAY,
-                    linewidth=0.8,
-                    zorder=1,
-                )
+                if curve.discrete:
+                    diffs = np.diff(np.unique(curve_x))
+                    bar_width = 0.8 * float(np.min(diffs)) if diffs.size > 0 else 0.02
+                    ax.bar(
+                        curve_x[hpd_mask],
+                        curve.density[hpd_mask],
+                        width=bar_width,
+                        align="center",
+                        color=curve.fill_color or color,
+                        alpha=0.24,
+                        hatch="//////",
+                        edgecolor=HATCH_GRAY,
+                        linewidth=0.8,
+                        zorder=1,
+                    )
+                else:
+                    ax.fill_between(
+                        curve_x[hpd_mask],
+                        0.0,
+                        curve.density[hpd_mask],
+                        color=curve.fill_color or color,
+                        alpha=0.24,
+                        hatch="//////",
+                        edgecolor=HATCH_GRAY,
+                        linewidth=0.8,
+                        zorder=1,
+                    )
+        if curve.discrete:
+            ax.vlines(curve_x, 0.0, curve.density, colors=curve.color, linewidth=1.4, zorder=2)
+            ax.scatter(curve_x, curve.density, s=18.0, color=curve.color, edgecolors=curve.color, linewidths=0.4, zorder=3)
+        else:
+            ax.plot(curve_x, curve.density, linewidth=2.0, color=curve.color, zorder=2)
         if curve.show_mean:
             mean_x = float(np.clip(curve.mean, 0.0, 1.0))
-            mean_y = float(np.interp(mean_x, x, curve.density))
+            mean_y = float(np.interp(mean_x, curve_x, curve.density))
             ax.vlines(mean_x, 0.0, mean_y, colors=color, linewidth=1.5, linestyles="--", zorder=3)
 
     y_top = float(ax.get_ylim()[1])
@@ -572,10 +766,25 @@ def main() -> None:
         raise ValueError("--bar-samples must be non-negative")
     if not 0 < args.confidence_level < 1:
         raise ValueError("--confidence-level must be in (0, 1)")
+    if args.finite_sample_pushdown_acc and args.fisher_epsilon > 0.0:
+        raise ValueError("--finite-sample-pushdown-acc does not support --fisher-epsilon > 0")
+    if args.finite_sample_pushdown_acc and args.transfer_beta_curves:
+        raise ValueError("--finite-sample-pushdown-acc does not support --transfer-beta-curves")
 
     total_test_predictions = args.test_pred_true + args.test_pred_false
     if total_test_predictions <= 0:
         raise ValueError("test predicted counts must sum to a positive value")
+    if args.finite_sample_pushdown_acc:
+        if not np.isclose(args.test_pred_true, round(args.test_pred_true)) or not np.isclose(
+            args.test_pred_false,
+            round(args.test_pred_false),
+        ):
+            raise ValueError("--finite-sample-pushdown-acc requires integer test predicted counts")
+        predicted_positive_count = int(round(args.test_pred_true))
+        sample_size = int(round(total_test_predictions))
+    else:
+        predicted_positive_count = 0
+        sample_size = 0
 
     posterior_output = args.posterior_output or derive_posterior_output(args.output)
 
@@ -583,7 +792,33 @@ def main() -> None:
     q_hat_c = args.test_pred_true / total_test_predictions
     beta_rng = np.random.default_rng(args.posterior_seed)
 
-    if args.transfer_beta_curves and args.fisher_epsilon > 0.0:
+    if args.finite_sample_pushdown_acc:
+        posterior_x, posterior_mass = finite_sample_posterior(
+            predicted_positive_count=predicted_positive_count,
+            sample_size=sample_size,
+            tpr_alpha=args.alpha_1,
+            tpr_beta=args.beta_1,
+            fpr_alpha=args.alpha_2,
+            fpr_beta=args.beta_2,
+        )
+        finite_mode_count = int(np.argmax(posterior_mass))
+        beta_x_1, beta_curve_1 = beta_binomial_mass_curve(
+            finite_mode_count,
+            alpha=args.alpha_1,
+            beta_param=args.beta_1,
+            confidence_level=args.confidence_level,
+            color=BLUE,
+        )
+        beta_x_2, beta_curve_2 = beta_binomial_mass_curve(
+            sample_size - finite_mode_count,
+            alpha=args.alpha_2,
+            beta_param=args.beta_2,
+            confidence_level=args.confidence_level,
+            color=RED,
+        )
+        blue_mode_x = density_mode(beta_x_1, beta_curve_1.density)
+        red_mode_x = density_mode(beta_x_2, beta_curve_2.density)
+    elif args.transfer_beta_curves and args.fisher_epsilon > 0.0:
         beta_samples_1 = beta_rng.beta(args.alpha_1, args.beta_1, size=args.hpd_samples)
         beta_samples_2 = beta_rng.beta(args.alpha_2, args.beta_2, size=args.hpd_samples)
         beta_samples_1, beta_samples_2 = apply_fisher_transfer(
@@ -592,21 +827,23 @@ def main() -> None:
             epsilon=args.fisher_epsilon,
             rng=np.random.default_rng((args.posterior_seed + 2_000_003) % (2**32)),
         )
-        x, beta_curve_1 = sampled_curve(
+        beta_x_1, beta_curve_1 = sampled_curve(
             beta_samples_1,
             bins=args.points,
             confidence_level=args.confidence_level,
             color=BLUE,
         )
-        _, beta_curve_2 = sampled_curve(
+        beta_x_2, beta_curve_2 = sampled_curve(
             beta_samples_2,
             bins=args.points,
             confidence_level=args.confidence_level,
             color=RED,
         )
-        blue_mode_x = density_mode(x, beta_curve_1.density)
-        red_mode_x = density_mode(x, beta_curve_2.density)
+        blue_mode_x = density_mode(beta_x_1, beta_curve_1.density)
+        red_mode_x = density_mode(beta_x_2, beta_curve_2.density)
     else:
+        beta_x_1 = x
+        beta_x_2 = x
         beta_curve_1 = beta_curve(
             x,
             alpha=args.alpha_1,
@@ -648,7 +885,7 @@ def main() -> None:
             linestyle="-.",
         ),
     ]
-    guide_y = float(np.interp(red_mode_x, x, beta_curve_2.density))
+    guide_y = float(np.interp(red_mode_x, beta_x_2, beta_curve_2.density))
     beta_weight_guides = [
         HorizontalMarker(
             x0=blue_mode_x,
@@ -677,19 +914,31 @@ def main() -> None:
     sampled_connectors: list[VerticalSegment] = []
     sampled_knobs: list[PointMarker] = []
     if args.bar_samples > 0:
-        sampled_pairs = sample_valid_bar_pairs(
-            alpha_1=args.alpha_1,
-            beta_1=args.beta_1,
-            alpha_2=args.alpha_2,
-            beta_2=args.beta_2,
-            target=q_hat_c,
-            mode_1=blue_mode_x,
-            mode_2=red_mode_x,
-            num_pairs=args.bar_samples,
-            seed=args.bar_seed,
-            min_distance=args.bar_min_distance,
-            fisher_epsilon=args.fisher_epsilon if args.transfer_beta_curves else 0.0,
-        )
+        if args.finite_sample_pushdown_acc:
+            sampled_pairs = top_convolution_pairs(
+                predicted_positive_count=predicted_positive_count,
+                true_positive_count=finite_mode_count,
+                sample_size=sample_size,
+                tpr_alpha=args.alpha_1,
+                tpr_beta=args.beta_1,
+                fpr_alpha=args.alpha_2,
+                fpr_beta=args.beta_2,
+                num_pairs=args.bar_samples,
+            )
+        else:
+            sampled_pairs = sample_valid_bar_pairs(
+                alpha_1=args.alpha_1,
+                beta_1=args.beta_1,
+                alpha_2=args.alpha_2,
+                beta_2=args.beta_2,
+                target=q_hat_c,
+                mode_1=blue_mode_x,
+                mode_2=red_mode_x,
+                num_pairs=args.bar_samples,
+                seed=args.bar_seed,
+                min_distance=args.bar_min_distance,
+                fisher_epsilon=args.fisher_epsilon if args.transfer_beta_curves else 0.0,
+            )
         step = guide_y / (max(len(sampled_pairs), 1) + 3.5)
         for idx, (blue_sample, red_sample) in enumerate(sampled_pairs, start=1):
             sample_y = max(0.0, guide_y - idx * step)
@@ -715,14 +964,14 @@ def main() -> None:
                 VerticalSegment(
                     x=blue_sample,
                     y0=sample_y,
-                    y1=float(np.interp(blue_sample, x, beta_curve_1.density)),
+                    y1=float(np.interp(blue_sample, beta_x_1, beta_curve_1.density)),
                     color=BLUE,
                     alpha=0.55,
                 ),
                 VerticalSegment(
                     x=red_sample,
                     y0=sample_y,
-                    y1=float(np.interp(red_sample, x, beta_curve_2.density)),
+                    y1=float(np.interp(red_sample, beta_x_2, beta_curve_2.density)),
                     color=RED,
                     alpha=0.55,
                 ),
@@ -737,7 +986,7 @@ def main() -> None:
                 )
             )
     plot_density_lines(
-        x,
+        beta_x_1,
         [beta_curve_1, beta_curve_2],
         args.output,
         width=args.width,
@@ -748,33 +997,51 @@ def main() -> None:
         point_markers=beta_knob + sampled_knobs,
     )
 
-    q_samples = sample_pushdown_acc_posterior(
-        q_hat_c=q_hat_c,
-        tpr_alpha=args.alpha_1,
-        tpr_beta=args.beta_1,
-        fpr_alpha=args.alpha_2,
-        fpr_beta=args.beta_2,
-        posterior_samples=args.posterior_samples,
-        posterior_seed=args.posterior_seed,
-        fisher_epsilon=args.fisher_epsilon,
-        denominator_epsilon=args.denominator_epsilon,
-        support_strategy=args.support_strategy,
-    )
-    posterior_x, posterior_density = histogram_density(q_samples, args.posterior_bins)
+    if args.finite_sample_pushdown_acc:
+        acc_p_plus = beta_mode(args.alpha_1, args.beta_1)
+        acc_p_minus = beta_mode(args.alpha_2, args.beta_2)
+    else:
+        acc_p_plus = blue_mode_x
+        acc_p_minus = red_mode_x
+
     acc_mode_estimate = plug_in_estimate(
         q_hat_c=q_hat_c,
-        p_plus=blue_mode_x,
-        p_minus=red_mode_x,
+        p_plus=acc_p_plus,
+        p_minus=acc_p_minus,
         denominator_epsilon=args.denominator_epsilon,
         support_strategy=args.support_strategy,
     )
-    posterior_curve = DensityCurve(
-        density=posterior_density,
-        mean=float(np.mean(q_samples)),
-        hpd_interval=hpd_interval(q_samples, args.confidence_level),
-        color=BLACK,
-        fill_color=GRAY,
-    )
+    if args.finite_sample_pushdown_acc:
+        posterior_density = posterior_mass
+        posterior_curve = DensityCurve(
+            density=posterior_density,
+            mean=float(np.sum(posterior_x * posterior_mass)),
+            hpd_interval=hpd_interval_from_mass(posterior_x, posterior_mass, args.confidence_level),
+            color=BLACK,
+            fill_color=GRAY,
+            discrete=True,
+        )
+    else:
+        q_samples = sample_pushdown_acc_posterior(
+            q_hat_c=q_hat_c,
+            tpr_alpha=args.alpha_1,
+            tpr_beta=args.beta_1,
+            fpr_alpha=args.alpha_2,
+            fpr_beta=args.beta_2,
+            posterior_samples=args.posterior_samples,
+            posterior_seed=args.posterior_seed,
+            fisher_epsilon=args.fisher_epsilon,
+            denominator_epsilon=args.denominator_epsilon,
+            support_strategy=args.support_strategy,
+        )
+        posterior_x, posterior_density = histogram_density(q_samples, args.posterior_bins)
+        posterior_curve = DensityCurve(
+            density=posterior_density,
+            mean=float(np.mean(q_samples)),
+            hpd_interval=hpd_interval(q_samples, args.confidence_level),
+            color=BLACK,
+            fill_color=GRAY,
+        )
     plot_density_lines(
         posterior_x,
         [posterior_curve],
