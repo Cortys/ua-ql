@@ -54,9 +54,13 @@ rule all:
     input:
         RAW_TARGETS,
         f"{BASE_DIR}/aggregated/per_dataset.parquet",
+        f"{BASE_DIR}/aggregated/per_dataset.csv",
         f"{BASE_DIR}/aggregated/per_method.parquet",
+        f"{BASE_DIR}/aggregated/per_method.csv",
         f"{BASE_DIR}/aggregated/per_prevalence.parquet",
+        f"{BASE_DIR}/aggregated/per_prevalence.csv",
         f"{BASE_DIR}/aggregated/global.parquet",
+        f"{BASE_DIR}/aggregated/global.csv",
         f"{BASE_DIR}/aggregated/per_dataset_mae_table.csv",
         f"{BASE_DIR}/aggregated/per_dataset_mrae_table.csv",
         f"{BASE_DIR}/aggregated/per_dataset_kld_table.csv",
@@ -82,9 +86,13 @@ rule aggregate_results:
         RAW_TARGETS
     output:
         f"{BASE_DIR}/aggregated/per_dataset.parquet",
+        f"{BASE_DIR}/aggregated/per_dataset.csv",
         f"{BASE_DIR}/aggregated/per_method.parquet",
+        f"{BASE_DIR}/aggregated/per_method.csv",
         f"{BASE_DIR}/aggregated/per_prevalence.parquet",
+        f"{BASE_DIR}/aggregated/per_prevalence.csv",
         f"{BASE_DIR}/aggregated/global.parquet",
+        f"{BASE_DIR}/aggregated/global.csv",
         f"{BASE_DIR}/aggregated/per_dataset_mae_table.csv",
         f"{BASE_DIR}/aggregated/per_dataset_mrae_table.csv",
         f"{BASE_DIR}/aggregated/per_dataset_kld_table.csv",

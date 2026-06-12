@@ -57,13 +57,25 @@ def write_metadata(path: str | Path, payload: dict[str, Any]) -> Path:
     return out
 
 
+NUMERIC_METRICS = ["AE", "RAE", "KLD", "SE", "bias", "CI_SIZE", "COVERED"]
+
+
+def _aggregate_mean_and_stderr(df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    means = df.groupby(keys, as_index=False)[NUMERIC_METRICS].mean()
+    stderrs = df.groupby(keys, as_index=False)[NUMERIC_METRICS].sem().rename(
+        columns={metric: f"{metric}_STDERR" for metric in NUMERIC_METRICS}
+    )
+    return means.merge(stderrs, on=keys, how="left")
+
+
 def aggregate_tables(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    numeric = ["AE", "RAE", "KLD", "SE", "bias", "CI_SIZE", "COVERED"]
+    global_row = {metric: float(df[metric].mean()) for metric in NUMERIC_METRICS}
+    global_row.update({f"{metric}_STDERR": float(df[metric].sem()) for metric in NUMERIC_METRICS})
     return {
-        "per_dataset": df.groupby(["dataset", "method"], as_index=False)[numeric].mean(),
-        "per_method": df.groupby(["method"], as_index=False)[numeric].mean(),
-        "per_prevalence": df.groupby(["method", "target_prevalence"], as_index=False)[numeric].mean(),
-        "global": pd.DataFrame([{metric: float(df[metric].mean()) for metric in numeric}]),
+        "per_dataset": _aggregate_mean_and_stderr(df, ["dataset", "method"]),
+        "per_method": _aggregate_mean_and_stderr(df, ["method"]),
+        "per_prevalence": _aggregate_mean_and_stderr(df, ["method", "target_prevalence"]),
+        "global": pd.DataFrame([global_row]),
     }
 
 

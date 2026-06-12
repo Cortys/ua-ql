@@ -18,11 +18,8 @@ METHODS = [
 
 PER_DATASET_METHODS = [
     ("cc", r"\acs*{cc}"),
-    ("pcc", r"\acs*{pcc}"),
     ("acc", r"\acs*{acc}"),
-    ("pacc", r"\acs*{pacc}"),
     ("bayesian_cc", r"\acs*{baycc}"),
-    ("mm", r"\acs*{qmm}"),
     ("mean_finite_sample_pushdown_acc", "FUA"),
 ]
 
@@ -43,6 +40,8 @@ FIGURES_TO_COPY = [
     ),
 ]
 
+ONE_SIDED_95_Z = 1.6448536269514722
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Prepare paper-ready tables and figures from experiment results")
@@ -55,13 +54,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--tables-out-dir",
         type=Path,
-        default=Path("tables"),
+        default=Path("paper/tables"),
         help="Directory to write LaTeX table snippets",
     )
     parser.add_argument(
         "--figures-out-dir",
         type=Path,
-        default=Path("gfx"),
+        default=Path("paper/gfx"),
         help="Directory to copy paper-ready figure PDFs",
     )
     return parser.parse_args()
@@ -73,7 +72,7 @@ def _read_per_dataset(results_dir: Path) -> pd.DataFrame:
         raise FileNotFoundError(f"missing per-dataset aggregate CSV: {path}")
 
     df = pd.read_csv(path)
-    required = {"dataset", "method", "AE", "RAE", "KLD", "CI_SIZE", "COVERED"}
+    required = {"dataset", "method", "AE", "AE_STDERR", "RAE", "KLD", "KLD_STDERR", "CI_SIZE", "COVERED"}
     missing = sorted(required - set(df.columns))
     if missing:
         raise ValueError(f"per-dataset aggregate is missing required columns: {missing}")
@@ -99,7 +98,7 @@ def _format_number(value: float, metric: str | None = None) -> str:
     value = float(value)
     if metric == "RAE" and abs(value) >= 1000:
         exponent = int(math.floor(math.log10(abs(value)))) if value != 0 else 0
-        mantissa = value / (10 ** exponent)
+        mantissa = value / (10**exponent)
         return rf"{mantissa:.2f}\!\times\!10^{{{exponent}}}"
     return f"{value:.3f}"
 
@@ -128,13 +127,50 @@ def _format_table_metric_value(value: float) -> str:
     return f"{float(value):.3f}"
 
 
-def _table_metric_cell(value: float, bold: bool = False) -> str:
+def _table_metric_cell(value: float, stderr: float | None = None, bold: bool = False) -> str:
     text = _format_table_metric_value(value)
     if text == "--":
         return "--"
-    if bold:
-        return rf"$\pmb{{{text}}}$"
-    return rf"${text}$"
+    mean_text = rf"\pmb{{{text}}}" if bold else text
+    stderr_text = ""
+    if stderr is not None and not pd.isna(stderr):
+        stderr_text = rf"{{\scriptstyle \pm {_format_table_metric_value(stderr)}}}"
+    return rf"${mean_text}{stderr_text}$"
+
+
+def _is_not_significantly_higher_than_reference(
+    mean: float,
+    stderr: float,
+    reference_mean: float,
+    reference_stderr: float,
+) -> bool:
+    values = [float(mean), float(stderr), float(reference_mean), float(reference_stderr)]
+    if not all(math.isfinite(value) for value in values):
+        return False
+
+    mean, stderr, reference_mean, reference_stderr = values
+    if stderr < 0 or reference_stderr < 0:
+        return False
+
+    difference = mean - reference_mean
+    if difference <= 0:
+        return True
+
+    difference_stderr = math.sqrt(stderr**2 + reference_stderr**2)
+    if difference_stderr == 0:
+        return False
+    return difference / difference_stderr <= ONE_SIDED_95_Z
+
+
+def _min_finite_method(values: pd.Series, method_keys: list[str]) -> str | None:
+    min_method: str | None = None
+    min_value = math.inf
+    for method in method_keys:
+        value = float(values.loc[method])
+        if math.isfinite(value) and value < min_value:
+            min_method = method
+            min_value = value
+    return min_method
 
 
 def _displayed_metric_number(value: float) -> float:
@@ -204,6 +240,12 @@ def _metric_pivots(df: pd.DataFrame, methods: list[tuple[str, str]]) -> dict[str
 def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
     displayed_metrics = [("AE", r"\acs*{ae}"), ("KLD", r"\acs*{kld}")]
     pivots = _metric_pivots(df, PER_DATASET_METHODS)
+    stderr_pivots = {
+        metric: df.pivot(index="dataset", columns="method", values=f"{metric}_STDERR")
+        .sort_index()
+        .reindex([key for key, _ in PER_DATASET_METHODS], axis=1)
+        for metric, _ in displayed_metrics
+    }
     method_keys = [key for key, _ in PER_DATASET_METHODS]
     method_labels = [label for _, label in PER_DATASET_METHODS]
     datasets = list(next(iter(pivots.values())).index)
@@ -218,18 +260,21 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
         cmidrule_start = cmidrule_end + 1
 
     means = {metric: pivots[metric].mean(axis=0) for metric, _ in displayed_metrics}
+    mean_stderrs = {metric: stderr_pivots[metric].mean(axis=0) for metric, _ in displayed_metrics}
     lines = [
         r"\begin{table}[t]",
         r"    \centering",
-        r"    \caption{Per-dataset real-data point-estimate performance. The final row reports the equal-dataset mean. Lower values are better; bold values mark the best method within each dataset and metric. FUA denotes \acs*{fsupacc}.}",
+        r"    \caption{Per-dataset real-data point-estimate performance. Entries are means $\pm$ standard errors over repeated APP runs; in the final row, both quantities are equal-dataset means. Lower values are better; bold values mark the minimum-mean method and methods whose mean is not significantly higher than that minimum with one-sided 95\% normal-approximation confidence. FUA denotes \acs*{fsupacc}.}",
         r"    \label{tab:real-per-dataset-metrics}",
         r"    \scriptsize",
-        r"    \setlength{\tabcolsep}{1.6pt}",
+        r"    \setlength{\tabcolsep}{2.1pt}",
         r"    \renewcommand{\arraystretch}{0.92}",
         r"    \resizebox{\textwidth}{!}{%",
         rf"    \begin{{tabular}}{{l{'r' * n_value_cols}}}",
         r"        \toprule",
-        "        Dataset & " + " & ".join(rf"\multicolumn{{{n_method_cols}}}{{c}}{{{label}}}" for _, label in displayed_metrics) + r" \\",
+        "        Dataset & "
+        + " & ".join(rf"\multicolumn{{{n_method_cols}}}{{c}}{{{label}}}" for _, label in displayed_metrics)
+        + r" \\",
         "        " + "".join(cmidrules),
         "        & " + " & ".join(method_label for _ in displayed_metrics for method_label in method_labels) + r" \\",
         r"        \midrule",
@@ -239,13 +284,25 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
         row_cells = []
         for metric, _ in displayed_metrics:
             pivot = pivots[metric]
-            row_min = min(_displayed_metric_number(pivot.loc[dataset, method]) for method in method_keys)
+            stderr_pivot = stderr_pivots[metric]
+            reference_method = _min_finite_method(pivot.loc[dataset], method_keys)
+            reference_mean = float(pivot.loc[dataset, reference_method]) if reference_method is not None else float("nan")
+            reference_stderr = (
+                float(stderr_pivot.loc[dataset, reference_method]) if reference_method is not None else float("nan")
+            )
             for method in method_keys:
                 value = float(pivot.loc[dataset, method])
+                stderr = float(stderr_pivot.loc[dataset, method])
                 row_cells.append(
                     _table_metric_cell(
                         value,
-                        bold=np.isclose(_displayed_metric_number(value), row_min, rtol=0, atol=1e-12),
+                        stderr,
+                        bold=_is_not_significantly_higher_than_reference(
+                            value,
+                            stderr,
+                            reference_mean,
+                            reference_stderr,
+                        ),
                     )
                 )
         lines.append(f"        {dataset} & " + " & ".join(row_cells) + r" \\")
@@ -253,13 +310,24 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
     lines.append(r"        \midrule")
     avg_cells = []
     for metric, _ in displayed_metrics:
-        best_mean = min(_displayed_metric_number(means[metric].loc[method]) for method in method_keys)
+        reference_method = _min_finite_method(means[metric], method_keys)
+        reference_mean = float(means[metric].loc[reference_method]) if reference_method is not None else float("nan")
+        reference_stderr = (
+            float(mean_stderrs[metric].loc[reference_method]) if reference_method is not None else float("nan")
+        )
         for method in method_keys:
             mean = float(means[metric].loc[method])
+            stderr = float(mean_stderrs[metric].loc[method])
             avg_cells.append(
                 _table_metric_cell(
                     mean,
-                    bold=np.isclose(_displayed_metric_number(mean), best_mean, rtol=0, atol=1e-12),
+                    stderr,
+                    bold=_is_not_significantly_higher_than_reference(
+                        mean,
+                        stderr,
+                        reference_mean,
+                        reference_stderr,
+                    ),
                 )
             )
     lines.append(r"        Avg. & " + " & ".join(avg_cells) + r" \\")
@@ -294,7 +362,7 @@ def write_uncertainty_table(df: pd.DataFrame, out_path: Path) -> None:
     for method, label in interval_methods:
         width = float(means.loc[method, "CI_SIZE"])
         coverage = float(means.loc[method, "COVERED"])
-        width_cell = _mean_se_cell(width, float(ses.loc[method, "CI_SIZE"]), bold=np.isclose(width, best_width))
+        width_cell = _mean_se_cell(width, float(ses.loc[method, "CI_SIZE"]), bold=bool(np.isclose(width, best_width)))
         coverage_cell = _mean_se_cell(
             coverage,
             float(ses.loc[method, "COVERED"]),
@@ -317,7 +385,10 @@ def write_companion_csvs(df: pd.DataFrame, tables_out_dir: Path) -> None:
     rank_summary.to_csv(tables_out_dir / "real_average_ranks.csv", index=False)
 
     metric_cols = [metric for metric, _ in METRICS]
-    restricted = df[df["method"].isin(label_by_method)][["dataset", "method", *metric_cols, "CI_SIZE", "COVERED"]].copy()
+    metric_stderr_cols = [f"{metric}_STDERR" for metric in metric_cols if f"{metric}_STDERR" in df.columns]
+    restricted = df[df["method"].isin(label_by_method)][
+        ["dataset", "method", *metric_cols, *metric_stderr_cols, "CI_SIZE", "COVERED"]
+    ].copy()
     restricted["method_label"] = restricted["method"].map(label_by_method)
     restricted.to_csv(tables_out_dir / "real_restricted_per_dataset.csv", index=False)
 
