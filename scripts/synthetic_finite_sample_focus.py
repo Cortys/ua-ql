@@ -520,15 +520,12 @@ def plot_difference_heatmaps(summary: pd.DataFrame, out_dir: Path) -> list[Path]
             norm = Normalize(vmin=-limit, vmax=limit)
             image = ax.imshow(np.ma.masked_invalid(values), cmap=cmap, norm=norm, aspect="auto")
             ax.set_xticks(np.arange(len(sample_sizes)))
-            ax.set_xticklabels([str(int(size)) for size in sample_sizes])
+            ax.set_xticklabels([str(int(size)) for size in sample_sizes], fontsize=12)
             ax.set_yticks(np.arange(len(channel_labels)))
-            ax.set_yticklabels(channel_labels)
-            ax.set_xlabel("test sample size")
-            ax.set_ylabel("TPR/FPR")
-            ax.set_title(
-                f"FS-UP-ACC minus Bayesian CC: {metric_label}\n"
-                f"{SCENARIO_LABELS.get(scenario, scenario)}; negative favors FS-UP-ACC"
-            )
+            ax.set_yticklabels(channel_labels, fontsize=12)
+            ax.set_xlabel("test sample size", fontsize=14)
+            ax.set_ylabel("TPR/FPR", fontsize=14)
+            ax.set_title(f"FS-UP-ACC minus Bayesian CC: {metric_label}", fontsize=16)
             for row_idx in range(values.shape[0]):
                 for col_idx in range(values.shape[1]):
                     value = values[row_idx, col_idx]
@@ -540,10 +537,11 @@ def plot_difference_heatmaps(summary: pd.DataFrame, out_dir: Path) -> list[Path]
                             f"{value:.3f}",
                             ha="center",
                             va="center",
-                            fontsize=8.5,
+                            fontsize=11.5,
                             color=text_color,
                         )
-            fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
+            colorbar = fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
+            colorbar.ax.tick_params(labelsize=12)
             fig.tight_layout()
             path = out_dir / f"heatmap_diff_{metric}__{scenario}.pdf"
             _save_pdf(fig, path)
@@ -714,16 +712,26 @@ def plot_size_curves(summary: pd.DataFrame, out_dir: Path) -> list[Path]:
     return paths
 
 
-def plot_results(summary: pd.DataFrame, out_dir: Path) -> list[Path]:
+PLOT_KINDS = ("difference_heatmaps", "prevalence_sweeps", "size_curves")
+
+
+def plot_results(summary: pd.DataFrame, out_dir: Path, plot_kinds: tuple[str, ...] = PLOT_KINDS) -> list[Path]:
     plot_dir = out_dir / "plots"
     paths: list[Path] = []
-    paths.extend(plot_difference_heatmaps(summary, plot_dir / "difference_heatmaps"))
-    paths.extend(plot_prevalence_sweeps(summary, plot_dir / "prevalence_sweeps"))
-    paths.extend(plot_size_curves(summary, plot_dir / "size_curves"))
+    if "difference_heatmaps" in plot_kinds:
+        paths.extend(plot_difference_heatmaps(summary, plot_dir / "difference_heatmaps"))
+    if "prevalence_sweeps" in plot_kinds:
+        paths.extend(plot_prevalence_sweeps(summary, plot_dir / "prevalence_sweeps"))
+    if "size_curves" in plot_kinds:
+        paths.extend(plot_size_curves(summary, plot_dir / "size_curves"))
     return paths
 
 
-def write_outputs(results: pd.DataFrame, out_dir: Path) -> tuple[Path, Path, list[Path]]:
+def write_outputs(
+    results: pd.DataFrame,
+    out_dir: Path,
+    plot_kinds: tuple[str, ...] = PLOT_KINDS,
+) -> tuple[Path, Path, list[Path]]:
     raw_dir = out_dir / "raw"
     summary_dir = out_dir / "summary"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -736,7 +744,7 @@ def write_outputs(results: pd.DataFrame, out_dir: Path) -> tuple[Path, Path, lis
     summary = summarize_results(results)
     results.to_parquet(raw_path, index=False)
     summary.to_parquet(summary_path, index=False)
-    plot_paths = plot_results(summary, out_dir)
+    plot_paths = plot_results(summary, out_dir, plot_kinds=plot_kinds)
     return raw_path, summary_path, plot_paths
 
 
@@ -782,6 +790,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--quick", action="store_true", help="Use a small grid suitable for smoke tests")
     parser.add_argument("--plot-only", action="store_true", help="Load raw parquet and regenerate summaries/plots")
+    parser.add_argument(
+        "--plot-kinds",
+        nargs="*",
+        choices=PLOT_KINDS,
+        default=list(PLOT_KINDS),
+        help="Plot groups to generate; use with --plot-only to regenerate only selected plot groups",
+    )
     parser.add_argument("--repeats", type=int, default=None)
     parser.add_argument("--posterior-samples", type=int, default=1024)
     parser.add_argument("--q-grid-size", type=int, default=1001)
@@ -816,17 +831,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     out_dir = Path(args.out_dir)
+    plot_kinds = tuple(args.plot_kinds)
     if args.plot_only:
-        raw_path = out_dir / "raw" / "finite_sample_focus_results.parquet"
-        if not raw_path.exists():
-            raise FileNotFoundError(f"cannot use --plot-only because raw results are missing: {raw_path}")
-        _log(f"plot-only mode: loading raw results from {raw_path}")
-        results = pd.read_parquet(raw_path)
+        summary_path = out_dir / "summary" / "finite_sample_focus_summary.parquet"
+        if summary_path.exists():
+            _log(f"plot-only mode: loading summary from {summary_path}")
+            summary = pd.read_parquet(summary_path)
+        else:
+            raw_path = out_dir / "raw" / "finite_sample_focus_results.parquet"
+            if not raw_path.exists():
+                raise FileNotFoundError(
+                    f"cannot use --plot-only because neither summary nor raw results exist: {summary_path}, {raw_path}"
+                )
+            _log(f"plot-only mode: loading raw results from {raw_path}")
+            results = pd.read_parquet(raw_path)
+            results = _ensure_prediction_metrics(results)
+            _log("summarizing finite-sample focus results")
+            summary = summarize_results(results)
+        plot_paths = plot_results(summary, out_dir, plot_kinds=plot_kinds)
+        _log(f"wrote {len(plot_paths)} plots under: {out_dir / 'plots'}")
+        return
     else:
         config = _build_config(args)
         results = run_focus_experiment(config)
 
-    raw_path, summary_path, plot_paths = write_outputs(results, out_dir)
+    raw_path, summary_path, plot_paths = write_outputs(results, out_dir, plot_kinds=plot_kinds)
     _log(f"wrote raw results: {raw_path}")
     _log(f"wrote summary: {summary_path}")
     _log(f"wrote {len(plot_paths)} plots under: {out_dir / 'plots'}")

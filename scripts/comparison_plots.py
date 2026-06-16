@@ -8,7 +8,7 @@ import pandas as pd
 
 from uaql.config import load_config_dir
 from uaql.experiment import run_single_job
-from uaql.results import raw_result_path
+from uaql.results import output_root, raw_result_path
 
 BLUE = "#355FB3"
 RED = "#B33535"
@@ -51,7 +51,8 @@ EVALUATION_SPECS = {
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate ACC and PACC comparison plots")
     parser.add_argument("--config-dir", default="config")
-    parser.add_argument("--out-dir", type=Path, default=Path("results/plots"))
+    parser.add_argument("--experiment-file", default="experiment.yaml")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Defaults to <resolved output root>/plots")
     parser.add_argument("--datasets", nargs="*", help="Datasets to plot; defaults to enabled datasets from config")
     parser.add_argument(
         "--evaluations",
@@ -65,19 +66,28 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fig-width", type=float, default=5.8, help="Figure width in inches")
     parser.add_argument("--fig-height", type=float, default=5.8, help="Figure height in inches")
     parser.add_argument("--lazy", action="store_true", help="Reuse existing raw results from disk instead of rerunning")
-    parser.add_argument("--dry", action="store_true", help="Allow missing evaluations to be performed")
+    parser.add_argument("--dry", action="store_true", help="Fail instead of running missing evaluations")
     return parser.parse_args()
 
 
-def resolve_datasets(config_dir: str, selected: list[str] | None) -> list[str]:
+def resolve_datasets(config_dir: str, experiment_file: str, selected: list[str] | None) -> list[str]:
     if selected:
         return selected
-    cfg = load_config_dir(config_dir)
-    return list(cfg.datasets.get("enabled", []))
+    cfg = load_config_dir(config_dir, experiment_file=experiment_file)
+    return list(cfg.resolved["datasets"].get("enabled", []))
+
+
+def resolve_out_dir(config_dir: str, experiment_file: str, selected: Path | None) -> Path:
+    if selected is not None:
+        return selected
+    cfg = load_config_dir(config_dir, experiment_file=experiment_file)
+    output_cfg = cfg.resolved["output"]
+    return output_root(output_cfg["base_dir"], output_cfg.get("namespace")) / "plots"
 
 
 def collect_results(
     config_dir: str,
+    experiment_file: str,
     dataset: str,
     methods: dict[str, dict[str, object]],
     split_seed: int,
@@ -85,22 +95,38 @@ def collect_results(
     lazy: bool,
     dry: bool = False,
 ) -> pd.DataFrame:
-    cfg = load_config_dir(config_dir)
-    base_dir = cfg.resolved["output"]["base_dir"]
+    cfg = load_config_dir(config_dir, experiment_file=experiment_file)
+    output_cfg = cfg.resolved["output"]
+    base_dir = output_cfg["base_dir"]
+    namespace = output_cfg.get("namespace")
     frames: list[pd.DataFrame] = []
     for method in methods:
-        path = raw_result_path(base_dir, dataset, method, split_seed, app_seed)
+        path = raw_result_path(base_dir, dataset, method, split_seed, app_seed, namespace=namespace)
         if lazy:
             if not path.exists():
                 if dry:
                     raise FileNotFoundError(f"missing cached result for --lazy: {path}")
-                path = run_single_job(config_dir, dataset, method, split_seed=split_seed, app_seed=app_seed)
+                path = run_single_job(
+                    config_dir,
+                    dataset,
+                    method,
+                    split_seed=split_seed,
+                    app_seed=app_seed,
+                    experiment_file=experiment_file,
+                )
         else:
             if dry:
                 raise ValueError(
                     f"cannot use --dry without --lazy since no results will be available: {method} on {dataset}"
                 )
-            path = run_single_job(config_dir, dataset, method, split_seed=split_seed, app_seed=app_seed)
+            path = run_single_job(
+                config_dir,
+                dataset,
+                method,
+                split_seed=split_seed,
+                app_seed=app_seed,
+                experiment_file=experiment_file,
+            )
         frames.append(pd.read_parquet(path))
     return pd.concat(frames, ignore_index=True)
 
@@ -218,14 +244,16 @@ def render_plot(
 
 def main() -> None:
     args = parse_args()
-    datasets = resolve_datasets(args.config_dir, args.datasets)
+    datasets = resolve_datasets(args.config_dir, args.experiment_file, args.datasets)
+    base_out_dir = resolve_out_dir(args.config_dir, args.experiment_file, args.out_dir)
     for evaluation in args.evaluations:
         spec = EVALUATION_SPECS[evaluation]
         method_specs: dict[str, dict[str, object]] = spec["methods"]  # ty:ignore[invalid-assignment]
-        out_dir = args.out_dir / spec["out_subdir"]
+        out_dir = base_out_dir / spec["out_subdir"]
         for dataset in datasets:
             results = collect_results(
                 args.config_dir,
+                args.experiment_file,
                 dataset,
                 methods=method_specs,
                 split_seed=args.split_seed,

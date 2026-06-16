@@ -48,15 +48,26 @@ def _validate_resolved_config(config: dict[str, Any]) -> None:
         raise ValueError("split fractions must sum to 1")
 
 
-def load_config_dir(config_dir: str | Path) -> LoadedConfig:
+def _resolve_datasets_config(datasets: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    resolved = _deep_merge(datasets, overrides) if overrides else dict(datasets)
+    exclude = set(resolved.get("exclude", []) or [])
+    if exclude:
+        all_datasets = resolved.get("datasets", {})
+        enabled = resolved.get("enabled", sorted(all_datasets.keys()))
+        resolved["enabled"] = [dataset for dataset in enabled if dataset not in exclude]
+    return resolved
+
+
+def load_config_dir(config_dir: str | Path, experiment_file: str = "experiment.yaml") -> LoadedConfig:
     base = Path(config_dir)
     defaults = _read_yaml(base / "defaults.yaml")
     datasets = _read_yaml(base / "datasets.yaml")
     methods = _read_yaml(base / "methods.yaml")
-    experiment = _read_yaml(base / "experiment.yaml")
+    experiment = _read_yaml(base / experiment_file)
 
     resolved = _deep_merge(defaults, experiment)
-    resolved["datasets"] = datasets
+    dataset_overrides = resolved.get("datasets", {})
+    resolved["datasets"] = _resolve_datasets_config(datasets, dataset_overrides)
     resolved["methods"] = _deep_merge(methods.get("methods", {}), resolved.get("methods", {}))
     resolved["enabled_methods"] = methods.get("enabled", list(resolved["methods"].keys()))
 

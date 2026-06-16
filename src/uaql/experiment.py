@@ -152,10 +152,11 @@ def run_single_job(
     method: str,
     split_seed: int,
     app_seed: int,
+    experiment_file: str = "experiment.yaml",
     method_overrides: dict[str, Any] | None = None,
     method_suffix: str | None = None,
 ) -> Path:
-    cfg = load_config_dir(config_dir)
+    cfg = load_config_dir(config_dir, experiment_file=experiment_file)
     resolved = cfg.resolved
 
     bundle = load_dataset(dataset, split_seed=split_seed, config=resolved)
@@ -229,8 +230,10 @@ def run_single_job(
             "warning_flags": ";".join(warning_flags),
         })
 
+    output_cfg = resolved.get("output", {})
     out_path = raw_result_path(
-        base_dir=resolved.get("output", {}).get("base_dir", "results"),
+        base_dir=output_cfg.get("base_dir", "results"),
+        namespace=output_cfg.get("namespace"),
         dataset=dataset,
         method=result_method,
         split_seed=split_seed,

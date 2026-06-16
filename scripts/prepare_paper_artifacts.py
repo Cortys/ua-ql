@@ -38,6 +38,18 @@ FIGURES_TO_COPY = [
         Path("synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_MAE__random_population_target.pdf"),
         Path("synthetic_mae_random_population_target.pdf"),
     ),
+    (
+        Path("synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_KLD__random_finite_target.pdf"),
+        Path("synthetic_kld_random_finite_target.pdf"),
+    ),
+    (
+        Path("synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_CI_SIZE__random_finite_target.pdf"),
+        Path("synthetic_ci_size_random_finite_target.pdf"),
+    ),
+    (
+        Path("synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_coverage_abs_gap__random_finite_target.pdf"),
+        Path("synthetic_coverage_gap_random_finite_target.pdf"),
+    ),
 ]
 
 ONE_SIDED_95_Z = 1.6448536269514722
@@ -62,6 +74,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("paper/gfx"),
         help="Directory to copy paper-ready figure PDFs",
+    )
+    parser.add_argument(
+        "--small-sample-results-dir",
+        type=Path,
+        default=None,
+        help="Optional small-sample result directory; defaults to <results-dir>/small_sample when present",
     )
     return parser.parse_args()
 
@@ -138,6 +156,16 @@ def _table_metric_cell(value: float, stderr: float | None = None, bold: bool = F
     return rf"${mean_text}{stderr_text}$"
 
 
+def _center_cell(text: str) -> str:
+    return rf"\multicolumn{{1}}{{c}}{{{text}}}"
+
+
+def _wins_cell(wins: int, total: int, bold: bool = False) -> str:
+    value = rf"{wins}/{total}"
+    text = rf"$\pmb{{{value}}}$" if bold else rf"${value}$"
+    return _center_cell(text)
+
+
 def _is_not_significantly_higher_than_reference(
     mean: float,
     stderr: float,
@@ -193,7 +221,12 @@ def _rank_summary(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def write_average_rank_table(df: pd.DataFrame, out_path: Path) -> None:
+def write_average_rank_table(
+    df: pd.DataFrame,
+    out_path: Path,
+    benchmark_name: str = "real-data benchmark",
+    table_label: str = "tab:real-average-ranks",
+) -> None:
     summary = _rank_summary(df)
     best_by_metric = summary.loc[summary.groupby("metric")["mean_rank"].idxmin()].set_index("metric")["method"]
     label_by_method = dict(METHODS)
@@ -201,8 +234,8 @@ def write_average_rank_table(df: pd.DataFrame, out_path: Path) -> None:
     lines = [
         r"\begin{table}[t]",
         r"    \centering",
-        r"    \caption{Average ranks on the real-data benchmark restricted to hard-classifier methods. Lower ranks are better. Entries are mean rank $\pm$ standard error across datasets.}",
-        r"    \label{tab:real-average-ranks}",
+        rf"    \caption{{Average ranks on the {benchmark_name} restricted to hard-classifier methods. Lower ranks are better. Entries are mean rank $\pm$ standard error across datasets.}}",
+        rf"    \label{{{table_label}}}",
         r"    \begin{tabular}{lccc}",
         r"        \toprule",
         rf"        Method & {METRICS[0][1]} & {METRICS[1][1]} & {METRICS[2][1]} \\",
@@ -237,7 +270,12 @@ def _metric_pivots(df: pd.DataFrame, methods: list[tuple[str, str]]) -> dict[str
     }
 
 
-def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
+def write_per_dataset_metric_table(
+    df: pd.DataFrame,
+    out_path: Path,
+    caption_subject: str = "Per-dataset real-data",
+    table_label: str = "tab:real-per-dataset-metrics",
+) -> None:
     displayed_metrics = [("AE", r"\acs*{ae}"), ("KLD", r"\acs*{kld}")]
     pivots = _metric_pivots(df, PER_DATASET_METHODS)
     stderr_pivots = {
@@ -259,13 +297,12 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
         cmidrules.append(rf"\cmidrule(lr){{{cmidrule_start}-{cmidrule_end}}}")
         cmidrule_start = cmidrule_end + 1
 
-    means = {metric: pivots[metric].mean(axis=0) for metric, _ in displayed_metrics}
-    mean_stderrs = {metric: stderr_pivots[metric].mean(axis=0) for metric, _ in displayed_metrics}
+    wins = {metric: {method: 0 for method in method_keys} for metric, _ in displayed_metrics}
     lines = [
         r"\begin{table}[t]",
         r"    \centering",
-        r"    \caption{Per-dataset real-data point-estimate performance. Entries are means $\pm$ standard errors over repeated APP runs; in the final row, both quantities are equal-dataset means. Lower values are better; bold values mark the minimum-mean method and methods whose mean is not significantly higher than that minimum with one-sided 95\% normal-approximation confidence. FUA denotes \acs*{fsupacc}.}",
-        r"    \label{tab:real-per-dataset-metrics}",
+        rf"    \caption{{{caption_subject} point-estimate performance. Entries are means $\pm$ standard errors over repeated APP runs. Lower values are better; bold values mark the minimum-mean method and methods whose mean is not significantly higher than that minimum with one-sided 95\% normal-approximation confidence. The final row reports the number of datasets won or tied by each method under the same criterion. FUA denotes \acs*{{fsupacc}}.}}",
+        rf"    \label{{{table_label}}}",
         r"    \scriptsize",
         r"    \setlength{\tabcolsep}{2.1pt}",
         r"    \renewcommand{\arraystretch}{0.92}",
@@ -276,7 +313,9 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
         + " & ".join(rf"\multicolumn{{{n_method_cols}}}{{c}}{{{label}}}" for _, label in displayed_metrics)
         + r" \\",
         "        " + "".join(cmidrules),
-        "        & " + " & ".join(method_label for _ in displayed_metrics for method_label in method_labels) + r" \\",
+        "        & "
+        + " & ".join(_center_cell(method_label) for _ in displayed_metrics for method_label in method_labels)
+        + r" \\",
         r"        \midrule",
     ]
 
@@ -293,44 +332,32 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
             for method in method_keys:
                 value = float(pivot.loc[dataset, method])
                 stderr = float(stderr_pivot.loc[dataset, method])
+                is_win = _is_not_significantly_higher_than_reference(
+                    value,
+                    stderr,
+                    reference_mean,
+                    reference_stderr,
+                )
+                if is_win:
+                    wins[metric][method] += 1
                 row_cells.append(
                     _table_metric_cell(
                         value,
                         stderr,
-                        bold=_is_not_significantly_higher_than_reference(
-                            value,
-                            stderr,
-                            reference_mean,
-                            reference_stderr,
-                        ),
+                        bold=is_win,
                     )
                 )
         lines.append(f"        {dataset} & " + " & ".join(row_cells) + r" \\")
 
     lines.append(r"        \midrule")
-    avg_cells = []
+    win_cells = []
+    n_datasets = len(datasets)
     for metric, _ in displayed_metrics:
-        reference_method = _min_finite_method(means[metric], method_keys)
-        reference_mean = float(means[metric].loc[reference_method]) if reference_method is not None else float("nan")
-        reference_stderr = (
-            float(mean_stderrs[metric].loc[reference_method]) if reference_method is not None else float("nan")
-        )
+        max_wins = max(wins[metric].values())
         for method in method_keys:
-            mean = float(means[metric].loc[method])
-            stderr = float(mean_stderrs[metric].loc[method])
-            avg_cells.append(
-                _table_metric_cell(
-                    mean,
-                    stderr,
-                    bold=_is_not_significantly_higher_than_reference(
-                        mean,
-                        stderr,
-                        reference_mean,
-                        reference_stderr,
-                    ),
-                )
-            )
-    lines.append(r"        Avg. & " + " & ".join(avg_cells) + r" \\")
+            method_wins = wins[metric][method]
+            win_cells.append(_wins_cell(method_wins, n_datasets, bold=method_wins == max_wins))
+    lines.append(r"        \# wins or ties & " + " & ".join(win_cells) + r" \\")
     lines.extend([
         r"        \bottomrule",
         r"    \end{tabular}%",
@@ -341,7 +368,12 @@ def write_per_dataset_metric_table(df: pd.DataFrame, out_path: Path) -> None:
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_uncertainty_table(df: pd.DataFrame, out_path: Path) -> None:
+def write_uncertainty_table(
+    df: pd.DataFrame,
+    out_path: Path,
+    caption_subject: str = "Real-data",
+    table_label: str = "tab:real-uncertainty",
+) -> None:
     interval_methods = [("bayesian_cc", r"\acs*{baycc}"), ("mean_finite_sample_pushdown_acc", r"\acs*{fsupacc}")]
     sub = df[df["method"].isin([key for key, _ in interval_methods])]
     means = sub.groupby("method")[["CI_SIZE", "COVERED"]].mean()
@@ -352,8 +384,8 @@ def write_uncertainty_table(df: pd.DataFrame, out_path: Path) -> None:
     lines = [
         r"\begin{table}[t]",
         r"    \centering",
-        r"    \caption{Real-data interval performance. Entries are equal-dataset means $\pm$ standard errors. Coverage is empirical coverage of nominal 95\% intervals.}",
-        r"    \label{tab:real-uncertainty}",
+        rf"    \caption{{{caption_subject} interval performance. Entries are equal-dataset means $\pm$ standard errors. Coverage is empirical coverage of nominal 95\% intervals.}}",
+        rf"    \label{{{table_label}}}",
         r"    \begin{tabular}{lcc}",
         r"        \toprule",
         r"        Method & CI width & Coverage \\",
@@ -378,11 +410,11 @@ def write_uncertainty_table(df: pd.DataFrame, out_path: Path) -> None:
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_companion_csvs(df: pd.DataFrame, tables_out_dir: Path) -> None:
+def write_companion_csvs(df: pd.DataFrame, tables_out_dir: Path, prefix: str = "real") -> None:
     label_by_method = dict(METHODS)
     rank_summary = _rank_summary(df)
     rank_summary["method_label"] = rank_summary["method"].map(label_by_method)
-    rank_summary.to_csv(tables_out_dir / "real_average_ranks.csv", index=False)
+    rank_summary.to_csv(tables_out_dir / f"{prefix}_average_ranks.csv", index=False)
 
     metric_cols = [metric for metric, _ in METRICS]
     metric_stderr_cols = [f"{metric}_STDERR" for metric in metric_cols if f"{metric}_STDERR" in df.columns]
@@ -390,7 +422,37 @@ def write_companion_csvs(df: pd.DataFrame, tables_out_dir: Path) -> None:
         ["dataset", "method", *metric_cols, *metric_stderr_cols, "CI_SIZE", "COVERED"]
     ].copy()
     restricted["method_label"] = restricted["method"].map(label_by_method)
-    restricted.to_csv(tables_out_dir / "real_restricted_per_dataset.csv", index=False)
+    restricted.to_csv(tables_out_dir / f"{prefix}_restricted_per_dataset.csv", index=False)
+
+
+def write_table_artifacts(
+    df: pd.DataFrame,
+    tables_out_dir: Path,
+    file_prefix: str = "real",
+    benchmark_name: str = "real-data benchmark",
+    per_dataset_subject: str = "Per-dataset real-data",
+    uncertainty_subject: str = "Real-data",
+    label_prefix: str = "real",
+) -> None:
+    write_average_rank_table(
+        df,
+        tables_out_dir / f"{file_prefix}_average_ranks.tex",
+        benchmark_name=benchmark_name,
+        table_label=f"tab:{label_prefix}-average-ranks",
+    )
+    write_per_dataset_metric_table(
+        df,
+        tables_out_dir / f"{file_prefix}_per_dataset_metrics.tex",
+        caption_subject=per_dataset_subject,
+        table_label=f"tab:{label_prefix}-per-dataset-metrics",
+    )
+    write_uncertainty_table(
+        df,
+        tables_out_dir / f"{file_prefix}_uncertainty.tex",
+        caption_subject=uncertainty_subject,
+        table_label=f"tab:{label_prefix}-uncertainty",
+    )
+    write_companion_csvs(df, tables_out_dir, prefix=file_prefix)
 
 
 def copy_figures(results_dir: Path, figures_out_dir: Path) -> None:
@@ -410,11 +472,21 @@ def main() -> None:
 
     tables_out_dir.mkdir(parents=True, exist_ok=True)
     df = _read_per_dataset(results_dir)
+    write_table_artifacts(df, tables_out_dir)
 
-    write_average_rank_table(df, tables_out_dir / "real_average_ranks.tex")
-    write_per_dataset_metric_table(df, tables_out_dir / "real_per_dataset_metrics.tex")
-    write_uncertainty_table(df, tables_out_dir / "real_uncertainty.tex")
-    write_companion_csvs(df, tables_out_dir)
+    small_sample_results_dir = args.small_sample_results_dir or results_dir / "small_sample"
+    if args.small_sample_results_dir is not None or (small_sample_results_dir / "aggregated" / "per_dataset.csv").exists():
+        small_df = _read_per_dataset(small_sample_results_dir)
+        write_table_artifacts(
+            small_df,
+            tables_out_dir,
+            file_prefix="small_sample_real",
+            benchmark_name="small-sample real-data benchmark",
+            per_dataset_subject="Per-dataset small-sample real-data",
+            uncertainty_subject="Small-sample real-data",
+            label_prefix="small-sample-real",
+        )
+
     copy_figures(results_dir, figures_out_dir)
 
     print(f"wrote tables to {tables_out_dir}")

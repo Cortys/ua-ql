@@ -23,7 +23,7 @@ evaluation:
 
 seeds:
   split_seeds: [0, 1, 2]
-  app_seeds: [0, 1, 2]
+  app_seeds: [0]
 
 output:
   base_dir: results

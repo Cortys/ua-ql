@@ -15,6 +15,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export environment metadata")
     parser.add_argument("--output", default="results/reports/environment.json")
     parser.add_argument("--config-dir", default="config")
+    parser.add_argument("--experiment-file", default="experiment.yaml")
     return parser.parse_args()
 
 
@@ -45,6 +46,7 @@ def main() -> None:
             "quapy_dirty": git_is_dirty(repo_root / "libs" / "quapy"),
         },
         "uv_lock_sha256": file_sha256(uv_lock) if uv_lock.exists() else None,
+        "selected_experiment_file": args.experiment_file,
         "config_hashes": config_hashes,
         "config_snapshot": config_content,
         "packages": dict(sorted(pkgs.items())),

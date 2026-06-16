@@ -24,6 +24,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--metric", default="AE", help="Metric column to pivot, e.g. AE, RAE, or KLD")
     parser.add_argument("--config-dir", default="config", help="Config directory used to filter enabled methods")
+    parser.add_argument("--experiment-file", default="experiment.yaml")
     return parser.parse_args()
 
 
@@ -43,7 +44,7 @@ def main() -> None:
     if missing:
         raise ValueError(f"input table is missing required columns: {missing}")
 
-    enabled_methods = list(load_config_dir(args.config_dir).resolved.get("enabled_methods", []))
+    enabled_methods = list(load_config_dir(args.config_dir, experiment_file=args.experiment_file).resolved.get("enabled_methods", []))
     if enabled_methods:
         df = df[df["method"].isin(enabled_methods)]
     if df.empty:

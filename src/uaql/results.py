@@ -39,8 +39,20 @@ def ensure_schema(df: pd.DataFrame) -> pd.DataFrame:
     return df[RAW_COLUMNS]
 
 
-def raw_result_path(base_dir: str | Path, dataset: str, method: str, split_seed: int, app_seed: int) -> Path:
-    return Path(base_dir) / "raw" / dataset / method / f"split_{split_seed}_app_{app_seed}.parquet"
+def output_root(base_dir: str | Path, namespace: str | None = None) -> Path:
+    root = Path(base_dir)
+    return root / namespace if namespace else root
+
+
+def raw_result_path(
+    base_dir: str | Path,
+    dataset: str,
+    method: str,
+    split_seed: int,
+    app_seed: int,
+    namespace: str | None = None,
+) -> Path:
+    return output_root(base_dir, namespace) / "raw" / dataset / method / f"split_{split_seed}_app_{app_seed}.parquet"
 
 
 def write_raw_results(df: pd.DataFrame, path: str | Path) -> Path:

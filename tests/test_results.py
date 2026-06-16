@@ -4,7 +4,7 @@ import math
 
 import pandas as pd
 
-from uaql.results import aggregate_tables
+from uaql.results import aggregate_tables, raw_result_path
 
 
 def test_aggregate_tables_adds_grouped_standard_errors():
@@ -30,3 +30,11 @@ def test_aggregate_tables_adds_grouped_standard_errors():
     assert math.isclose(cc["AE_STDERR"], 1.0)
     assert math.isclose(cc["KLD_STDERR"], 0.1)
     assert math.isnan(acc["AE_STDERR"])
+
+
+def test_raw_result_path_supports_optional_namespace():
+    assert raw_result_path("results", "d1", "cc", 0, 0).as_posix() == "results/raw/d1/cc/split_0_app_0.parquet"
+    assert (
+        raw_result_path("results", "d1", "cc", 0, 0, namespace="small_sample").as_posix()
+        == "results/small_sample/raw/d1/cc/split_0_app_0.parquet"
+    )

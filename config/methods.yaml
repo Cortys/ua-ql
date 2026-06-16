@@ -7,12 +7,12 @@ enabled:
   - discrete_pacc
   - bayesian_cc
   - mm
-  - discrete_pushdown_acc
+  # - discrete_pushdown_acc
   - finite_sample_pushdown_acc
   - mean_finite_sample_pushdown_acc
   - mode_finite_sample_pushdown_acc
-  - pushdown_acc_reject_small_denominator
-  - pushdown_pacc_reject_small_denominator
+  # - pushdown_acc_reject_small_denominator
+  # - pushdown_pacc_reject_small_denominator
   # - pushdown_acc_fisher_030_reject_small_denominator
   # - pushdown_pacc_fisher_030_reject_small_denominator
   # - pushdown_acc_euclidean_010_reject_small_denominator

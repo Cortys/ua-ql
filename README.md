@@ -2,7 +2,7 @@
 
 Reproducible binary quantification benchmark on tabular data under prior-probability shift.
 
-This repository contains the code needed to run the real-world benchmark, run the focused synthetic finite-sample experiment, and prepare the final paper tables and figures with `scripts/prepare_paper_artifacts.py`.
+This repository contains the code needed to run the real-world benchmark, run the focused synthetic finite-sample and calibration-uncertainty experiments, and prepare the final paper tables and figures with `scripts/prepare_paper_artifacts.py`.
 
 ## What This Repo Provides
 
@@ -10,7 +10,7 @@ This repository contains the code needed to run the real-world benchmark, run th
 - QuaPy baseline methods plus custom quantifiers implemented in the local QuaPy submodule
 - Deterministic APP sampling and seed-controlled runs
 - Raw and aggregated metric artifacts for real-world experiments
-- Focused synthetic finite-sample experiment and plots
+- Focused synthetic finite-sample and calibration-uncertainty experiments and plots
 - Paper artifact preparation into `paper/tables/` and `paper/gfx/`
 - Environment and run metadata for reproducibility
 
@@ -22,6 +22,7 @@ This repository contains the code needed to run the real-world benchmark, run th
 - `scripts/run_experiment.py`: run one real-world benchmark job
 - `scripts/aggregate_results.py`: aggregate real-world raw outputs
 - `scripts/synthetic_finite_sample_focus.py`: run the focused synthetic finite-sample experiment
+- `scripts/synthetic_calibration_uncertainty_focus.py`: run the focused synthetic calibration-uncertainty experiment
 - `scripts/prepare_paper_artifacts.py`: prepare final paper-ready tables and figures
 - `Snakefile`: real-world benchmark workflow orchestration
 - `results/`: default output directory for benchmark and synthetic artifacts
@@ -39,7 +40,7 @@ Clone with submodules, or initialize the QuaPy submodule after cloning:
 git submodule update --init --recursive
 ```
 
-Install the locked Python environment with development tools:
+Install the Python environment with development tools:
 
 ```bash
 uv sync --group dev
@@ -47,16 +48,11 @@ uv sync --group dev
 
 The project requires Python `>=3.13`. The environment uses the editable local QuaPy submodule declared in `pyproject.toml`.
 
-### 2. Check The Real-World Configuration
+### 2. Check The Configuration
 
-The real-world benchmark is controlled by:
+The real-world benchmark is controlled by `config/defaults.yaml`, `config/experiment.yaml`, `config/small_sample_experiment.yaml`, `config/datasets.yaml`, and `config/methods.yaml`. The default profile writes to `results/`; the small-sample profile writes to `results/small_sample/`.
 
-- `config/defaults.yaml`: model, split, APP protocol, seeds, output defaults
-- `config/experiment.yaml`: experiment overrides, including `output.base_dir`
-- `config/datasets.yaml`: enabled real-world datasets
-- `config/methods.yaml`: enabled quantification methods
-
-The default paper-relevant real-world setup writes to `results/` and uses the enabled datasets and methods in those files. To inspect the concrete Snakemake targets without running them:
+To inspect the configured Snakemake jobs without running them:
 
 ```bash
 uv run snakemake -n
@@ -64,47 +60,26 @@ uv run snakemake -n
 
 ### 3. Run The Real-World Benchmark
 
-Run the full configured real-world workflow:
+Run the configured real-world workflow:
 
 ```bash
 uv run snakemake -j 4
 ```
 
-Increase or decrease `-j 4` to match the available CPU and memory budget. The workflow creates:
+Adjust `-j 4` to match the available CPU and memory budget. This runs both the default sample-size-100 profile and the sample-size-25 profile, then writes raw results, aggregated tables, ACC/PACC comparison plots, and environment reports under `results/`.
 
-- `results/raw/{dataset}/{method}/split_{split_seed}_app_{app_seed}.parquet`
-- per-job metadata JSON files next to the raw parquet files
-- `results/aggregated/per_dataset.parquet` and `results/aggregated/per_dataset.csv`
-- `results/aggregated/per_method.parquet` and `results/aggregated/per_method.csv`
-- `results/aggregated/per_prevalence.parquet` and `results/aggregated/per_prevalence.csv`
-- `results/aggregated/global.parquet` and `results/aggregated/global.csv`
-- `results/aggregated/per_dataset_mae_table.csv`
-- `results/aggregated/per_dataset_mrae_table.csv`
-- `results/aggregated/per_dataset_kld_table.csv`
-- `results/reports/environment.json`
+The comparison plots are written to `results/plots/{acc,pacc}/` for the default profile and `results/small_sample/plots/{acc,pacc}/` for the sample-size-25 profile.
 
-The paper artifact preparation script specifically requires `results/aggregated/per_dataset.csv` from this step.
+If raw results already exist and only aggregation needs to be regenerated, run `scripts/aggregate_results.py` for the relevant experiment file and result directory.
 
-If the raw real-world results already exist and only aggregation needs to be regenerated, run:
+### 4. Run The Focused Synthetic Experiments
 
-```bash
-uv run python scripts/aggregate_results.py \
-  --config-dir config \
-  --results-dir results \
-  --out-dir results/aggregated
-```
+There are two focused synthetic streams:
 
-If the environment snapshot needs to be regenerated separately, run:
+- `scripts/synthetic_finite_sample_focus.py` isolates finite target-sample effects with calibration size fixed at `1000`.
+- `scripts/synthetic_calibration_uncertainty_focus.py` sweeps calibration sample sizes and uses `--pushdown-beta-prior 1.0` by default to match Bayesian CC's uniform calibration prior.
 
-```bash
-uv run python scripts/export_environment.py \
-  --config-dir config \
-  --output results/reports/environment.json
-```
-
-### 4. Run The Focused Synthetic Experiment
-
-Run the synthetic finite-sample focus experiment with the default paper grid:
+Run the finite-sample focus stream:
 
 ```bash
 uv run python scripts/synthetic_finite_sample_focus.py \
@@ -112,58 +87,21 @@ uv run python scripts/synthetic_finite_sample_focus.py \
   --n-jobs 4
 ```
 
-Increase or decrease `--n-jobs 4` to match the available CPU and memory budget. The default synthetic setup uses:
-
-- scenarios: `fixed_finite_target`, `random_finite_target`, `random_population_target`
-- sample sizes: `10 25 50 100 250 500 1000`
-- prevalences: `0.00 0.04 0.08 0.20 0.50 0.80 0.92 0.96 1.00`
-- TPR/FPR pairs: `(1.00, 0.00)`, `(0.98, 0.02)`, `(0.95, 0.05)`, `(0.92, 0.08)`, `(0.90, 0.10)`, `(0.80, 0.20)`, `(0.70, 0.30)`
-- repeats: `30`
-- calibration size: `1000`
-- posterior samples: `1024`
-- confidence level: `0.95`
-
-This creates:
-
-- `results/synthetic_finite_sample_focus/raw/finite_sample_focus_results.parquet`
-- `results/synthetic_finite_sample_focus/summary/finite_sample_focus_summary.parquet`
-- plots under `results/synthetic_finite_sample_focus/plots/`
-
-The paper artifact preparation script specifically copies these synthetic figures:
-
-- `results/synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_MAE__random_finite_target.pdf`
-- `results/synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_MAE__random_population_target.pdf`
-
-To smoke-test the synthetic pipeline before the full run, use:
+Run the calibration-uncertainty focus stream:
 
 ```bash
-uv run python scripts/synthetic_finite_sample_focus.py \
-  --out-dir results/synthetic_finite_sample_focus_quick \
-  --quick \
-  --n-jobs 2
+uv run python scripts/synthetic_calibration_uncertainty_focus.py \
+  --out-dir results/synthetic_calibration_uncertainty_focus \
+  --n-jobs 4
 ```
 
-To regenerate synthetic summaries and plots from an existing full raw result file without rerunning the simulation, use:
+Both scripts write raw data, summaries, and plots under their `--out-dir`. Use `--quick` for a smoke run and `--plot-only` to regenerate summaries and plots from an existing raw parquet file.
 
-```bash
-uv run python scripts/synthetic_finite_sample_focus.py \
-  --out-dir results/synthetic_finite_sample_focus \
-  --plot-only
-```
+The calibration-uncertainty stream uses sample sizes `25` and `250`, sweeps calibration size, and generates heatmaps with TPR/FPR on the y-axis and calibration size on the x-axis.
 
-### 5. Verify Required Inputs
+### 5. Prepare Final Paper Tables And Figures
 
-Before preparing final paper artifacts, these files must exist:
-
-```text
-results/aggregated/per_dataset.csv
-results/synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_MAE__random_finite_target.pdf
-results/synthetic_finite_sample_focus/plots/difference_heatmaps/heatmap_diff_MAE__random_population_target.pdf
-```
-
-### 6. Prepare Final Paper Tables And Figures
-
-Run:
+After running the real-world benchmark and the finite-sample synthetic stream, run:
 
 ```bash
 uv run python scripts/prepare_paper_artifacts.py \
@@ -172,18 +110,7 @@ uv run python scripts/prepare_paper_artifacts.py \
   --figures-out-dir paper/gfx
 ```
 
-This writes paper-ready LaTeX table snippets and companion CSVs to `paper/tables/`:
-
-- `paper/tables/real_average_ranks.tex`
-- `paper/tables/real_per_dataset_metrics.tex`
-- `paper/tables/real_uncertainty.tex`
-- `paper/tables/real_average_ranks.csv`
-- `paper/tables/real_restricted_per_dataset.csv`
-
-It also copies paper-ready synthetic figure PDFs to `paper/gfx/`:
-
-- `paper/gfx/synthetic_mae_random_finite_target.pdf`
-- `paper/gfx/synthetic_mae_random_population_target.pdf`
+This writes paper-ready default and small-sample real-world tables to `paper/tables/` and copies the selected paper figures to `paper/gfx/`, including finite-sample MAE, CI-size, and coverage-gap heatmaps. Calibration-uncertainty figures are currently generated for inspection under `results/synthetic_calibration_uncertainty_focus/plots/`; they are not copied by `prepare_paper_artifacts.py` yet.
 
 ## Useful Development Commands
 
@@ -192,6 +119,7 @@ Run one real-world job manually:
 ```bash
 uv run python scripts/run_experiment.py \
   --config-dir config \
+  --experiment-file experiment.yaml \
   --dataset ionosphere \
   --method mean_finite_sample_pushdown_acc \
   --split-seed 0 \
@@ -203,9 +131,12 @@ Generate ACC and PACC comparison plots from existing raw real-world results wher
 ```bash
 uv run python scripts/comparison_plots.py \
   --config-dir config \
+  --experiment-file experiment.yaml \
   --out-dir results/plots \
   --lazy
 ```
+
+For the small-sample profile, use `--experiment-file small_sample_experiment.yaml`; the default output directory then resolves to `results/small_sample/plots`.
 
 Generate the UP-ACC beta illustration plot:
 
@@ -216,7 +147,7 @@ uv run python scripts/generate_betas_plot.py 5 3 10 30 8 5 betas.svg --fisher-ep
 Inspect one configured dataset:
 
 ```bash
-uv run python scripts/inspect_dataset.py --config-dir config --dataset ionosphere
+uv run python scripts/inspect_dataset.py --config-dir config --experiment-file experiment.yaml --dataset ionosphere
 ```
 
 ## Reproducibility Notes
@@ -229,4 +160,4 @@ For each real-world run, the pipeline stores raw metric rows plus metadata next 
 - `uv.lock` hash
 - config file hashes and snapshots
 
-The real-world workflow is seed-controlled by `config/defaults.yaml`. QuaPy LeQua datasets use one APP seed per dataset in the Snakemake expansion, while the UCI datasets use the configured APP seed list.
+The real-world workflow is seed-controlled by `config/defaults.yaml` plus the selected experiment override file. The configured APP seed list uses a single seed, while APP repeats provide repeated samples per prevalence.

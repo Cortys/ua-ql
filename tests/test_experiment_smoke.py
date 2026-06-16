@@ -154,7 +154,7 @@ def test_run_single_job_uses_official_protocol_when_dataset_requests_it(tmp_path
 
     monkeypatch.setattr(
         "uaql.experiment.load_config_dir",
-        lambda _: SimpleNamespace(
+        lambda *args, **kwargs: SimpleNamespace(
             resolved={
                 "methods": {"cc": {}},
                 "protocol": {
