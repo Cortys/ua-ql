@@ -78,6 +78,7 @@ def _maybe_discretized(quantifier: BaseQuantifier, method_cfg: dict[str, Any]) -
 def make_quantifier(method_name: str, classifier, config: dict):
     methods_cfg: dict[str, Any] = config.get("methods", {})
     method_cfg: dict[str, Any] = methods_cfg.get(method_name, {}).copy()
+    evaluation_cfg: dict[str, Any] = config.get("evaluation", {})
 
     while "inherit_from" in method_cfg:
         inherit_from = method_cfg.pop("inherit_from")
@@ -118,6 +119,8 @@ def make_quantifier(method_name: str, classifier, config: dict):
             num_warmup=int(method_cfg.get("num_warmup", 200)),
             num_samples=int(method_cfg.get("num_samples", 500)),
             mcmc_seed=int(method_cfg.get("mcmc_seed", 0)),
+            confidence_level=float(method_cfg.get("confidence_level", evaluation_cfg.get("confidence_level", 0.95))),
+            region=method_cfg.get("region", "intervals"),
             backend=method_cfg.get("backend", "nuts"),
             cache_posteriors=bool(method_cfg.get("cache_posteriors", False)),
             q_grid_size=int(method_cfg.get("q_grid_size", 1001)),
@@ -146,6 +149,8 @@ def make_quantifier(method_name: str, classifier, config: dict):
             posterior_seed=int(method_cfg.get("posterior_seed", 0)),
             sampling_backend=method_cfg.get("sampling_backend", "auto"),
             q_grid_size=int(method_cfg.get("q_grid_size", 1001)),
+            confidence_level=float(method_cfg.get("confidence_level", evaluation_cfg.get("confidence_level", 0.95))),
+            region=method_cfg.get("region", "hpd"),
             transfer_epsilon=float(method_cfg.get("transfer_epsilon", 0.0)),
             transfer_distance=method_cfg.get("transfer_distance", "fisher"),
         )
@@ -162,6 +167,8 @@ def make_quantifier(method_name: str, classifier, config: dict):
             posterior_seed=int(method_cfg.get("posterior_seed", 0)),
             sampling_backend=method_cfg.get("sampling_backend", "auto"),
             q_grid_size=int(method_cfg.get("q_grid_size", 1001)),
+            confidence_level=float(method_cfg.get("confidence_level", evaluation_cfg.get("confidence_level", 0.95))),
+            region=method_cfg.get("region", "hpd"),
             transfer_epsilon=float(method_cfg.get("transfer_epsilon", 0.0)),
             transfer_distance=method_cfg.get("transfer_distance", "fisher"),
         )

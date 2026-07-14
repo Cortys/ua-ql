@@ -23,6 +23,14 @@ PER_DATASET_METHODS = [
     ("mean_finite_sample_pushdown_acc", "FUA"),
 ]
 
+PER_DATASET_METHODS_WITH_DISCRETE_ACC = [
+    ("cc", r"\acs*{cc}"),
+    ("acc", r"\acs*{acc}"),
+    ("discrete_acc", "dACC"),
+    ("bayesian_cc", r"\acs*{baycc}"),
+    ("mean_finite_sample_pushdown_acc", "FUA"),
+]
+
 METRICS = [
     ("AE", r"\acs*{ae}"),
     ("RAE", r"\acs*{rae}"),
@@ -95,8 +103,10 @@ def _read_per_dataset(results_dir: Path) -> pd.DataFrame:
     if missing:
         raise ValueError(f"per-dataset aggregate is missing required columns: {missing}")
 
-    method_keys = list(dict.fromkeys(key for key, _ in [*METHODS, *PER_DATASET_METHODS]))
-    missing_methods = sorted(set(method_keys) - set(df["method"]))
+    required_method_keys = list(dict.fromkeys(key for key, _ in [*METHODS, *PER_DATASET_METHODS]))
+    optional_method_keys = [key for key, _ in PER_DATASET_METHODS_WITH_DISCRETE_ACC]
+    method_keys = list(dict.fromkeys([*required_method_keys, *optional_method_keys]))
+    missing_methods = sorted(set(required_method_keys) - set(df["method"]))
     if missing_methods:
         raise ValueError(f"per-dataset aggregate is missing required methods: {missing_methods}")
 
@@ -275,17 +285,20 @@ def write_per_dataset_metric_table(
     out_path: Path,
     caption_subject: str = "Per-dataset real-data",
     table_label: str = "tab:real-per-dataset-metrics",
+    methods: list[tuple[str, str]] | None = None,
+    caption_method_note: str = r"FUA denotes \acs*{fsupacc}.",
 ) -> None:
     displayed_metrics = [("AE", r"\acs*{ae}"), ("KLD", r"\acs*{kld}")]
-    pivots = _metric_pivots(df, PER_DATASET_METHODS)
+    methods = methods or PER_DATASET_METHODS
+    pivots = _metric_pivots(df, methods)
     stderr_pivots = {
         metric: df.pivot(index="dataset", columns="method", values=f"{metric}_STDERR")
         .sort_index()
-        .reindex([key for key, _ in PER_DATASET_METHODS], axis=1)
+        .reindex([key for key, _ in methods], axis=1)
         for metric, _ in displayed_metrics
     }
-    method_keys = [key for key, _ in PER_DATASET_METHODS]
-    method_labels = [label for _, label in PER_DATASET_METHODS]
+    method_keys = [key for key, _ in methods]
+    method_labels = [label for _, label in methods]
     datasets = list(next(iter(pivots.values())).index)
     n_method_cols = len(method_keys)
     n_value_cols = len(displayed_metrics) * n_method_cols
@@ -301,7 +314,7 @@ def write_per_dataset_metric_table(
     lines = [
         r"\begin{table}[t]",
         r"    \centering",
-        rf"    \caption{{{caption_subject} point-estimate performance. Entries are means $\pm$ standard errors over repeated APP runs. Lower values are better; bold values mark the minimum-mean method and methods whose mean is not significantly higher than that minimum with one-sided 95\% normal-approximation confidence. The final row reports the number of datasets won or tied by each method under the same criterion. FUA denotes \acs*{{fsupacc}}.}}",
+        rf"    \caption{{{caption_subject} point-estimate performance. Entries are means $\pm$ standard errors over repeated APP runs. Lower values are better; bold values mark the minimum-mean method and methods whose mean is not significantly higher than that minimum with one-sided 95\% normal-approximation confidence. The final row reports the number of datasets won or tied by each method under the same criterion. {caption_method_note}}}",
         rf"    \label{{{table_label}}}",
         r"    \scriptsize",
         r"    \setlength{\tabcolsep}{2.1pt}",
@@ -410,6 +423,71 @@ def write_uncertainty_table(
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _interval_sensitivity_path(results_dir: Path) -> Path:
+    return results_dir / "interval_region_sensitivity" / "small_sample" / "interval_region_sensitivity_summary.csv"
+
+
+def _read_interval_sensitivity(results_dir: Path) -> pd.DataFrame | None:
+    path = _interval_sensitivity_path(results_dir)
+    if not path.exists():
+        return None
+
+    df = pd.read_csv(path)
+    required = {"method", "region", "CI_SIZE", "CI_SIZE_SE", "COVERED", "COVERED_SE"}
+    missing = sorted(required - set(df.columns))
+    if missing:
+        raise ValueError(f"interval sensitivity summary is missing required columns: {missing}")
+    return df
+
+
+def write_uncertainty_table_from_interval_sensitivity(
+    df: pd.DataFrame,
+    out_path: Path,
+    region: str,
+    caption_subject: str,
+    table_label: str,
+    interval_description: str,
+) -> None:
+    interval_methods = [("bayesian_cc", r"\acs*{baycc}"), ("mean_finite_sample_pushdown_acc", r"\acs*{fsupacc}")]
+    method_keys = [key for key, _ in interval_methods]
+    sub = df[df["method"].isin(method_keys) & df["region"].eq(region)].set_index("method")
+    missing_methods = sorted(set(method_keys) - set(sub.index))
+    if missing_methods:
+        raise ValueError(f"interval sensitivity summary is missing methods for region {region!r}: {missing_methods}")
+
+    best_width = float(sub["CI_SIZE"].min())
+    best_coverage_gap = (sub["COVERED"] - 0.95).abs().min()
+
+    lines = [
+        r"\begin{table}[t]",
+        r"    \centering",
+        rf"    \caption{{{caption_subject} {interval_description} posterior credible-interval performance. Entries are equal-dataset means $\pm$ standard errors. Coverage is empirical coverage of nominal 95\% {interval_description} credible intervals.}}",
+        rf"    \label{{{table_label}}}",
+        r"    \begin{tabular}{lcc}",
+        r"        \toprule",
+        r"        Method & Credible interval width & Coverage \\",
+        r"        \midrule",
+    ]
+    for method, label in interval_methods:
+        row = sub.loc[method]
+        width = float(row["CI_SIZE"])
+        coverage = float(row["COVERED"])
+        width_cell = _mean_se_cell(width, float(row["CI_SIZE_SE"]), bold=bool(np.isclose(width, best_width)))
+        coverage_cell = _mean_se_cell(
+            coverage,
+            float(row["COVERED_SE"]),
+            bold=np.isclose(abs(coverage - 0.95), best_coverage_gap),
+        )
+        lines.append(f"        {label} & {width_cell} & {coverage_cell} " + r"\\")
+    lines.extend([
+        r"        \bottomrule",
+        r"    \end{tabular}",
+        r"\end{table}",
+        "",
+    ])
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def write_companion_csvs(df: pd.DataFrame, tables_out_dir: Path, prefix: str = "real") -> None:
     label_by_method = dict(METHODS)
     rank_summary = _rank_summary(df)
@@ -486,6 +564,36 @@ def main() -> None:
             uncertainty_subject="Small-sample real-data",
             label_prefix="small-sample-real",
         )
+        if "discrete_acc" in set(small_df["method"]):
+            write_per_dataset_metric_table(
+                small_df,
+                tables_out_dir / "small_sample_real_per_dataset_metrics_with_discrete_acc.tex",
+                caption_subject="Per-dataset small-sample real-data",
+                table_label="tab:small-sample-real-per-dataset-metrics-with-discrete-acc",
+                methods=PER_DATASET_METHODS_WITH_DISCRETE_ACC,
+                caption_method_note=(
+                    r"dACC denotes \acs*{acc} followed by casting to the finite-sample lattice; "
+                    r"FUA denotes \acs*{fsupacc}."
+                ),
+            )
+        interval_sensitivity = _read_interval_sensitivity(results_dir)
+        if interval_sensitivity is not None:
+            write_uncertainty_table_from_interval_sensitivity(
+                interval_sensitivity,
+                tables_out_dir / "small_sample_real_uncertainty.tex",
+                region="intervals",
+                caption_subject="Small-sample real-data",
+                table_label="tab:small-sample-real-uncertainty",
+                interval_description="central",
+            )
+            write_uncertainty_table_from_interval_sensitivity(
+                interval_sensitivity,
+                tables_out_dir / "small_sample_real_uncertainty_hpd.tex",
+                region="hpd",
+                caption_subject="Small-sample real-data",
+                table_label="tab:small-sample-real-uncertainty-hpd",
+                interval_description="HPD",
+            )
 
     copy_figures(results_dir, figures_out_dir)
 
