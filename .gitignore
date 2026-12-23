@@ -30,3 +30,17 @@ MANIFEST
 results
 paper
 .snakemake
+
+.venv/
+.pytest_cache/
+.ruff_cache/
+journal/output/
+journal/importance_study/cache/
+/journal/**/*.csv
+/journal/**/*.csv.gz
+/journal/**/*.pdf
+/journal/**/*.png
+/journal/**/*.tex
+/journal/**/seconds.txt
+/journal_binary_audit/*.tex
+/journal_binary_audit/*.csv

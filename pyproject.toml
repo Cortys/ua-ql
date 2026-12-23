@@ -1,7 +1,7 @@
 [project]
 name = "ua-ql"
 version = "0.1.0"
-description = "Add your description here"
+description = "Finite-sample quantification with binary and multiclass classifiers"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -63,7 +63,7 @@ no-lines-before = ["future"]
 extra-standard-library = ["typing_extensions"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "journal"]
 minversion = "8.0"
 addopts = [
     "--import-mode=importlib", # to avoid issues with lazy imports
