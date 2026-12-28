@@ -1,11 +1,12 @@
 """Rebuild Figure 4 from cells.csv with the binary heatmap style."""
 
 import csv
-from pathlib import Path
 
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 import matplotlib.pyplot as plt
 import numpy as np
+
+from uaql.multiclass.pooled import HERE as folder, C, D, M
 
 
 def luminance(rgb):
@@ -13,13 +14,12 @@ def luminance(rgb):
     return np.dot(linear, [0.2126, 0.7152, 0.0722])
 
 
-folder = Path(__file__).resolve().parent
 with (folder / "cells.csv").open(newline="") as stream:
     rows = list(csv.DictReader(stream))
 cells = {(int(r["C"]), float(r["d"]), int(r["m"])): r for r in rows}
-classes = [3, 4, 5]
-accuracy = [1, 0.98, 0.95, 0.92, 0.90, 0.80, 0.70]
-sizes = [10, 25, 50, 100, 250, 500, 1000]
+classes = C
+accuracy = [d / 100 for d in D]
+sizes = M
 assert len(cells) == len(rows) == len(classes) * len(accuracy) * len(sizes)
 metrics = [("AE", "MAE"), ("KLD", "KLD"), ("gap", "absolute coverage gap"), ("width", "CI size")]
 cmap = LinearSegmentedColormap.from_list("difference", ["#355FB3", "white", "#B33535"])

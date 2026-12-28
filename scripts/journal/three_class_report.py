@@ -4,15 +4,15 @@ import json
 
 import numpy as np
 import pandas as pd
+from quapy.method.multiclass import grid
 
-from journal.exact import grid
-from journal.run import OUT, REAL
+from uaql.multiclass.uci import OUT, REAL, REPEATS, SEEDS, SIZE
 
 methods = ["CC", "ACC", "Cast", "FS", "BCC"]
 rows = []
 for name in REAL:
-    c, m, r = 3, 25, 25
-    for seed in range(3):
+    c, m, r = 3, SIZE, REPEATS
+    for seed in SEEDS:
         stem = OUT / f"{name}_{seed}"
         meta = json.loads(stem.with_suffix(".json").read_text())
         frame = pd.read_parquet(stem.with_suffix(".parquet"))

@@ -1,23 +1,14 @@
-"""Finite-target multiclass benchmark. Four or more classes."""
+"""Finite-target multiclass benchmark for four or more classes."""
 
-import os
-
-for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ[key] = "1"
-
-from concurrent.futures import ProcessPoolExecutor
 import json
-from pathlib import Path
 
 import numpy as np
-import pandas as pd
-from scipy.special import gammaln
+from quapy.method.multiclass import Exact, acc, direct_convolution, exact_rows, grid, marginal, sample, summary
 
-from journal.exact import Exact, grid
-from journal.importance_study.study import MET, RNG, acc, marginal, sample, score, summary
-from journal.run import acc as face_acc, real
+from .common import MET, RESULTS, RNG, score
+from .uci import acc as face_acc, real
 
-OUT = Path(__file__).resolve().parent
+OUT = RESULTS / "benchmark"
 DATA = [
     "digits",
     "hand_digits",
@@ -43,7 +34,6 @@ FILTERED_IS = ("wine-quality", "poker_hand", "abalone", "chess")
 
 def design(job):
     name, seed = job
-    assert (Path.home() / f"quapy_data/uci_multiclass/{name}.pkl").is_file()
     cal, pool, meta = real(name, seed)
     c = len(cal)
     assert pool.sum(1).min() >= M
@@ -68,38 +58,6 @@ def design(job):
         pool=json.dumps(pool.tolist()),
         **meta,
     ), jobs
-
-
-def exact_hcv(a, k):
-    """Truncated positive convolution of row Dirichlet-multinomial probabilities."""
-    shape = tuple(k + 1)
-    t = np.indices(shape).reshape(4, -1)
-    n = t.sum(0)
-    # All pairs of row allocations with coordinatewise sum at most k.
-    left = right = np.zeros(1, dtype=int)
-    for size in shape:
-        i, j = np.tril_indices(size)
-        left = (left[:, None] * size + j).ravel()
-        right = (right[:, None] * size + (i - j)).ravel()
-    dest = left + right
-
-    def conv(x, y):
-        return np.bincount(dest, x[left] * y[right], minlength=len(n))
-
-    rows = []
-    for row in a:
-        logmass = gammaln(n + 1) + gammaln(row.sum()) - gammaln(row.sum() + n)
-        for v, r in zip(row, t):
-            logmass += gammaln(v + r) - gammaln(v) - gammaln(r + 1)
-        rows.append(np.exp(logmass))
-    pairs = [conv(*rows[:2]), conv(*rows[2:])]
-    h = []
-    for i, row in enumerate(rows):
-        rest = conv(rows[i ^ 1], pairs[1 - i // 2])
-        h.append(np.bincount(n, row * rest[::-1], minlength=sum(k) + 1))
-    totals = np.sum(h, axis=1)
-    np.testing.assert_allclose(totals, totals[0], rtol=1e-11, atol=0)
-    return np.array(h) / totals[:, None]
 
 
 def infer(cal, k, prior, key, reference):
@@ -154,17 +112,15 @@ def evaluate(job):
             if len(k) == 3:
                 s = Exact(cal, M, prior).summary(k, prior == 1)
             else:
-                s = summary(exact_hcv(cal + prior, k), prior == 1)
+                s = summary(direct_convolution(cal + prior, k), prior == 1)
             info.update(source="exact")
         else:
             prior = 0.5 if method == "FS" else 1
-            ref = summary(exact_hcv(cal + prior, k), prior == 1) if name == "hcv" else None
+            ref = summary(direct_convolution(cal + prior, k), prior == 1) if name == "hcv" else None
             approx, u, v, log = infer(cal, k, prior, [DATA.index(name), seed, i], ref)
             attempts.extend(dict(**info, **r, final=j == len(log) - 1, targets=len(ids)) for j, r in enumerate(log))
             if name in FILTERED_IS:
                 # The adaptive estimate is retained separately for comparison.
-                from journal.multiclass.extension.quadrature import exact_rows
-
                 ref = summary(exact_rows(cal + prior, k), prior == 1)
             s = ref if ref is not None else approx
             info.update(**log[-1], source="exact" if ref is not None else "IS", retries=len(log) - 1)
@@ -177,26 +133,3 @@ def evaluate(job):
                     row.update(zip([label + "_" + m for m in MET], score(y / M, est)))
             rows.append(row)
     return rows, attempts
-
-
-def run():
-    with ProcessPoolExecutor(12) as pool:
-        designs = list(pool.map(design, [(name, s) for name in DATA for s in range(3)]))
-        pd.DataFrame([meta for meta, _ in designs]).to_csv(OUT / "design.csv", index=False)
-        jobs = [job for _, group in designs for job in group]
-        RNG(445).shuffle(jobs)
-        rows, attempts = [], []
-        for j, (r, a) in enumerate(pool.map(evaluate, jobs)):
-            rows.extend(r)
-            attempts.extend(a)
-            if j % 200 == 0:
-                print(j, len(jobs), flush=True)
-    for name, data, keys in [
-        ("results", rows, ["target", "method"]),
-        ("attempts", attempts, ["histogram", "method", "n"]),
-    ]:
-        pd.DataFrame(data).sort_values(["dataset", "seed"] + keys).to_csv(OUT / (name + ".csv"), index=False)
-
-
-if __name__ == "__main__":
-    run()

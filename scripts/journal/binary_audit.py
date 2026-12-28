@@ -1,5 +1,3 @@
-"""Run from the checkout with .venv/bin/python -B journal_binary_audit/audit.py."""
-
 import json
 from pathlib import Path
 import sys
@@ -7,11 +5,12 @@ import sys
 import numpy as np
 import pandas as pd
 
-OUT = Path(__file__).resolve().parent
-ROOT = OUT.parent
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "results/journal/binary_audit"
+OUT.mkdir(parents=True, exist_ok=True)
 RESULTS = ROOT / "results/small_sample"
 sys.path.insert(0, str(ROOT / "scripts"))
-import prepare_paper_artifacts as paper
+import prepare_paper_artifacts as paper  # noqa: E402
 
 labels = {
     "acc": "ACC",

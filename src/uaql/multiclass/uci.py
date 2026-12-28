@@ -1,4 +1,3 @@
-from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
 from itertools import combinations
 import json
@@ -8,14 +7,19 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 from quapy.data.datasets import fetch_UCIMulticlassLabelledCollection
+from quapy.method.multiclass import Exact, cost, grid
+from quapy.util import get_quapy_home
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import confusion_matrix
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
-from journal.exact import Exact, cost, grid
+from .common import RESULTS
 
-OUT = Path(__file__).parent / "output"
+OUT = RESULTS / "three_class"
+SEEDS = range(3)
+SIZE = 25
+REPEATS = 25
 REAL = ["academic-success", "cmc", "connect-4", "mhr", "molecular", "phishing", "waveform-v1"]
 
 
@@ -47,6 +51,12 @@ def cast(p, m):
     return n / m
 
 
+def prefetch(names):
+    """Populate QuaPy's cache serially before workers process different seeds."""
+    for name in names:
+        fetch_UCIMulticlassLabelledCollection(name, standardize=False)
+
+
 def real(name, seed):
     data = fetch_UCIMulticlassLabelledCollection(name, standardize=False)
     X, y = data.Xy
@@ -59,7 +69,7 @@ def real(name, seed):
     def counts(idx):
         return confusion_matrix(y[idx], model.predict(scaler.transform(X[idx])))
 
-    path = Path.home() / f"quapy_data/uci_multiclass/{name}.pkl"
+    path = Path(get_quapy_home()) / f"uci_multiclass/{name}.pkl"
     return (
         counts(val),
         counts(other),
@@ -74,7 +84,7 @@ def real(name, seed):
 def run(job):
     name, seed = job
     start = perf_counter()
-    c, m, reps = 3, 25, 25
+    c, m, reps = 3, SIZE, REPEATS
     rng = np.random.default_rng(seed)
     cal, pool, meta = real(name, seed)
     assert pool.sum(1).min() >= m
@@ -129,11 +139,3 @@ def run(job):
     meta.update(times=times, total=perf_counter() - start)
     stem.with_suffix(".json").write_text(json.dumps(meta, indent=2))
     print(job, meta["total"], flush=True)
-
-
-if __name__ == "__main__":
-    OUT.mkdir(exist_ok=True)
-    t = perf_counter()
-    with ProcessPoolExecutor(4) as executor:
-        list(executor.map(run, [(n, s) for n in REAL for s in range(3)]))
-    (OUT / "wall_seconds.txt").write_text(str(perf_counter() - t))

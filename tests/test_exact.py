@@ -4,11 +4,11 @@ from math import comb
 import numpy as np
 import pytest
 from quapy.method.confidence import _log_beta_binomial_convolution_pmf
+from quapy.method.multiclass import Exact, cost, grid
 from scipy.special import softmax
 from scipy.stats import beta
 
-from journal.exact import Exact, cost, grid
-from journal.run import acc, cast
+from uaql.multiclass.uci import acc, cast
 
 
 @pytest.mark.parametrize("c", [2, 3, 4])
@@ -71,7 +71,7 @@ def test_bounds():
 @pytest.mark.parametrize("k", [[2, 1, 1], [1, 0, 2, 1], [0, 1, 0, 1, 2]])
 @pytest.mark.parametrize("prior", [0.5, 1.0])
 def test_convolution_matches_enumeration(k, prior):
-    from journal.multiclass.extension.quadrature import exact_rows
+    from quapy.method.multiclass.quadrature import exact_rows
 
     c = len(k)
     cal = np.arange(c * c).reshape(c, c) % 5 + 2

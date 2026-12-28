@@ -1,18 +1,13 @@
-"""Reproduce the larger Table 4 grid from ua-ql with single-threaded BLAS."""
-
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from pathlib import Path
 from time import process_time
 
 import numpy as np
 import pandas as pd
+from quapy.method.multiclass import exact_rows, marginal, sample, summary
 
-from journal.importance_study.study import RNG, channel, marginal, sample, summary
-from journal.multiclass.extension.quadrature import exact_rows, kernel
+from .common import RESULTS, RNG, channel
 
-root = Path(__file__).parent
+root = RESULTS / "validation"
 cache = root / "cache"
-cache.mkdir(exist_ok=True)
 methods = ["uniform", "informed"]
 
 
@@ -62,8 +57,7 @@ def compute(job):
     return df
 
 
-if __name__ == "__main__":
-    kernel()
+def validation_jobs():
     jobs = []
     for c in [3, 4, 5, 6, 8, 10]:
         for m in [25, 50, 100]:
@@ -77,14 +71,4 @@ if __name__ == "__main__":
                 continue
             jobs.extend((c, m, i, k, ok) for i, k in enumerate(ks))
     jobs.sort(key=lambda t: -np.prod(t[3] + 1) if t[-1] else 0)
-    parts = []
-    with ProcessPoolExecutor(12) as pool:
-        futures = [pool.submit(compute, j) for j in jobs]
-        for f in as_completed(futures):
-            part = f.result()
-            parts.append(part)
-            if len(parts) % 10 == 0 or len(parts) < 4:
-                print(len(parts), part.states.iloc[0], part.conv_ms.iloc[0], flush=True)
-    df = pd.concat(parts).sort_values(["C", "m", "case", "seed", "method"])
-    assert len(df) == 4800 and df.ESS.between(1, 12000).all()
-    df.to_csv(root / "scale_validation.csv", index=False)
+    return jobs

@@ -1,17 +1,12 @@
-from concurrent.futures import ProcessPoolExecutor
 from itertools import product
 from math import comb
-from pathlib import Path
-import sys
-from time import perf_counter
 
 import numpy as np
-import pandas as pd
+from quapy.method.multiclass import Exact, cost, sample
 
-from journal.exact import Exact, cost
-from journal.importance_study.study import RNG, sample, score
+from .common import RESULTS, RNG, score
 
-HERE = Path(__file__).parent
+HERE = RESULTS / "crossover"
 CS = [2, 3, 4, 5, 10, 20]
 MS = [10, 25, 50, 100, 250, 500, 1000]
 SHARES = [0, 0.04, 0.08, 0.20, 0.50, 0.80, 0.92, 0.96, 1]
@@ -35,11 +30,11 @@ def losses(x, y):
     c, m = len(y), y.sum()
     fs = x / m
     bcc = (x + 1) / (m + c)
-    l = []
+    metrics = []
     for p in [fs, bcc]:
         ae, kl = score(y / m, [p] * 3)[:2]
-        l.extend([ae * c / 2, kl])
-    return np.array(l)
+        metrics.extend([ae * c / 2, kl])
+    return np.array(metrics)
 
 
 def pair(cal, k, seed, n):
@@ -67,15 +62,17 @@ def one(job):
             xs, ess = pair(cal, k, seed, n)
         row.update(n=n, ess=ess)
     a, b = [losses(x, y) for x in xs]
-    l = losses(xs.mean(0), y)
-    row.update(zip(["fs", "kf", "bcc", "kb"], l))
+    metrics = losses(xs.mean(0), y)
+    row.update(zip(["fs", "kf", "bcc", "kb"], metrics))
     row.update(mc=abs(xs[0] - xs[1]).sum() / (2 * m), g1=a[2] - a[0], g2=b[2] - b[0], b1=a[2], b2=b[2])
     if n != 1024 and r == 1 and s in [0, 2, 4]:
         budget = 4096 if not row["n"] else 16384
         ref, re = pair(cal, k, seed + [777], budget)
         u = losses(ref.mean(0), y)
         row.update(
-            checkTV=abs(ref.mean(0) - xs.mean(0)).sum() / (2 * m), checkGap=u[2] - u[0] - l[2] + l[0], checkESS=re
+            checkTV=abs(ref.mean(0) - xs.mean(0)).sum() / (2 * m),
+            checkGap=u[2] - u[0] - metrics[2] + metrics[0],
+            checkESS=re,
         )
     return row
 
@@ -83,32 +80,8 @@ def one(job):
 EXTRA = {2: [150, 350, 750], 3: [175, 350, 750], 4: [175, 350, 750], 5: [350, 750], 10: [750], 20: []}
 
 
-def run(extra):
-    start = perf_counter()
-    with ProcessPoolExecutor(2) as pool, (HERE / ("extra.csv" if extra else "raw.csv")).open("w") as f:
-        header = True
-        for c in CS[:4] if extra else CS:
-            for m in sorted(MS + EXTRA[c]):
-                df = pd.DataFrame(
-                    pool.map(
-                        one,
-                        product([c], [m], DS, range(9), range(11, 21) if extra else range(1, 11), [2048]),
-                        chunksize=3,
-                    )
-                )
-                df.to_csv(f, index=False, header=header, float_format="%.12g")
-                f.flush()
-                header = False
-                print(
-                    c,
-                    m,
-                    round(100 * (1 - df.fs.mean() / df.bcc.mean()), 2),
-                    sum(df.ess < 30),
-                    round(df.mc.mean(), 4),
-                    round(perf_counter() - start, 2),
-                    flush=True,
-                )
-
-
-if __name__ == "__main__":
-    run("extra" in sys.argv)
+def batches(extra):
+    repetitions = range(11, 21) if extra else range(1, 11)
+    for c in CS[:4] if extra else CS:
+        for m in sorted(MS + EXTRA[c]):
+            yield c, m, product([c], [m], DS, range(len(SHARES)), repetitions, [2048])

@@ -1,23 +1,13 @@
-from concurrent.futures import ProcessPoolExecutor
-from itertools import product
-from pathlib import Path
-from time import perf_counter
-
 import numpy as np
-import pandas as pd
-from scipy.special import betainc
+from quapy.method.multiclass import Exact, cost, marginal, sample, sparse_bcc_summary, summary
 
-from journal.exact import Exact, cost
+from .common import MET, RESULTS, RNG, score
 
-from ..study import marginal, sample, score, summary
-
-HERE = Path(__file__).parent
+HERE = RESULTS / "pooled"
 SHARES = [0, 4, 8, 20, 50, 80, 92, 96, 100]
 D = [100, 98, 95, 92, 90, 80, 70]
 M = [10, 25, 50, 100, 250, 500, 1000]
 C = [3, 4, 5]
-MET = ["AE", "KLD", "coverage", "width"]
-RNG = np.random.default_rng
 
 
 def population(c, s):
@@ -73,21 +63,6 @@ def infer(cal, k, seed):
     return np.mean(hs, axis=0), diag
 
 
-def beta(h):
-    # Evaluate only terms with nonzero posterior mass.
-    c, m = len(h), h.shape[1] - 1
-    i, r = np.nonzero(h)
-    w = h[i, r]
-    lo = np.zeros((2, c))
-    hi = lo + 1
-    for _ in range(24):
-        mid = (lo + hi) / 2
-        v = betainc(r + 1, m + c - r - 1, mid[:, i]) * w
-        below = np.array([np.bincount(i, row, minlength=c) for row in v]) < np.array([[0.025], [0.975]])
-        lo, hi = np.where(below, mid, lo), np.where(below, hi, mid)
-    return np.vstack([(h @ np.arange(m + 1) + 1) / (m + c), hi])
-
-
 def component(key):
     c, d, m, s = key
     f, p = population(c, s)
@@ -101,19 +76,7 @@ def component(key):
         k = sum(rng.multinomial(int(v), row) for v, row in zip(y, a))
         h, diag = infer(cal, k, seed)
         result = dict(C=c, d=d / 100, m=m, share=s / 100, focal=f, rep=rep, **diag)
-        for label, est in [("FS", summary(h)), ("BCC", beta(h))]:
+        for label, est in [("FS", summary(h)), ("BCC", sparse_bcc_summary(h))]:
             result.update(zip([label + t for t in MET], score(y / m, est)))
         rows.append(result)
     return rows
-
-
-if __name__ == "__main__":
-    start = perf_counter()
-    rows = []
-    with ProcessPoolExecutor(3) as pool:
-        for m in M:
-            for group in pool.map(component, product(C, D, [m], SHARES)):
-                rows.extend(group)
-            print(m, len(rows), round(perf_counter() - start, 1), sum(r["flag"] for r in rows), flush=True)
-    pd.DataFrame(rows).to_csv(HERE / "trials.csv.gz", index=False, float_format="%.12g")
-    (HERE / "seconds.txt").write_text(f"{perf_counter() - start:.2f}\n")

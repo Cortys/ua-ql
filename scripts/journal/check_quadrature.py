@@ -1,11 +1,11 @@
 """Check quadrature moments and large-m marginals against direct convolution."""
 
 import numpy as np
+from quapy.method.multiclass.quadrature import exact_rows, rule
 from scipy.special import betaln
 from scipy.stats import betabinom
 
-from journal.importance_study.study import RNG, channel
-from journal.multiclass.extension.quadrature import exact_rows, rule
+from uaql.multiclass.common import RNG, channel
 
 for c in [3, 4, 5, 6, 8, 10]:
     for m in [25, 50, 100]:

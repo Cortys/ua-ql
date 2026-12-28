@@ -2,10 +2,9 @@ import unittest
 from unittest.mock import Mock
 
 import numpy as np
+from quapy.method.multiclass import Exact, acc, marginal, sample, summary
 
-from journal.exact import Exact
-
-from .study import RNG, acc, channel, marginal, sample, summary
+from uaql.multiclass.common import RNG, channel
 
 
 class TestStudy(unittest.TestCase):

@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
 
-from .study import CS, EXTRA, HERE, MS, RNG
+from uaql.multiclass.common import RNG
+from uaql.multiclass.crossover import CS, EXTRA, HERE, MS
 
 
 def aggregate(df):
@@ -15,7 +16,7 @@ def aggregate(df):
             assert len(a) == 27 * n and a.groupby(["d", "s"]).size().eq(n).all()
             fs, bcc = a.fs.mean(), a.bcc.mean()
             boot = weights @ a[["fs", "bcc", "kf", "kb"]].to_numpy()
-            f, b, k, l = boot.T
+            f, b, fs_kl, bcc_kl = boot.T
             gap = bcc - fs
             bad = (a.ess < 30) | (a.mc > 0.03)
             shift = abs(a.g1.mean() / a.b1.mean() - a.g2.mean() / a.b2.mean())
@@ -47,7 +48,7 @@ def aggregate(df):
                 "bound": (c - 1) / (m + c),
                 "reliable": reliable,
             }
-            for key, vals in [("gain", 1 - f / b), ("TVgap", b - f), ("KLgap", l - k)]:
+            for key, vals in [("gain", 1 - f / b), ("TVgap", b - f), ("KLgap", bcc_kl - fs_kl)]:
                 row[key + "Lo"], row[key + "Hi"] = np.quantile(vals, [0.025, 0.975])
             rows.append(row)
     out = pd.DataFrame(rows)

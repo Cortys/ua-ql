@@ -1,10 +1,10 @@
 """Rebuild Table 4 from the saved timings and posterior errors."""
 
 import csv
-from pathlib import Path
 from statistics import mean
 
-root = Path(__file__).parent
+from uaql.multiclass.validation import root
+
 with (root / "scale_validation.csv").open(newline="") as stream:
     rows = list(csv.DictReader(stream))
 design = {(c, m) for c in (3, 4, 5, 6, 8, 10) for m in (25, 50, 100) if c <= 6 or m <= 50}

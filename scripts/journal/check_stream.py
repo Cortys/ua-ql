@@ -1,9 +1,10 @@
 """Verify the streamed sampler against the original and a single global normalization."""
 
 import numpy as np
+from quapy.method.multiclass import marginal, sample, streamed
 
-from .refine import streamed
-from .run import RNG, channel, marginal, sample
+from uaql.multiclass.common import RNG
+from uaql.multiclass.pooled import channel
 
 for c in [3, 4, 5]:
     rng = RNG(c)
