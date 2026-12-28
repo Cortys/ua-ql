@@ -3,6 +3,7 @@ name = "ua-ql"
 version = "0.1.0"
 description = "Finite-sample quantification with binary and multiclass classifiers"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
     "jax>=0.9.1",

@@ -51,3 +51,7 @@ uv run python -m journal.run
 uv run python -m journal.report
 uv run python -m journal.multiclass.extension.benchmark
 ```
+
+## License
+
+The code in this repository is available under the [MIT License](LICENSE). The QuaPy submodule retains its own license.
